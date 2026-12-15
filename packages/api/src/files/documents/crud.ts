@@ -6,6 +6,7 @@ import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import type { MistralOCRUploadResult, ServerRequest } from '~/types';
 import { spreadsheetToText } from './spreadsheet';
 import { assertSafeZipSize } from './zipSafety';
+import { readScannedPdf } from './scanned';
 
 type FileParseFn = (file: Express.Multer.File) => Promise<string>;
 
@@ -39,7 +40,12 @@ export async function parseDocument({
     );
   }
 
-  const text = await parseFn(file);
+  let text = await parseFn(file);
+
+  /** A PDF made of images has no text to extract; local OCR reads it when it is switched on. */
+  if (!text?.trim() && file.mimetype === 'application/pdf' && file.path != null) {
+    text = await readScannedPdf(file.path);
+  }
 
   if (!text?.trim()) {
     throw new Error('No text found in document');

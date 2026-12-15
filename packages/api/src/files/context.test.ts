@@ -61,4 +61,38 @@ describe('extractFileContext', () => {
     expect(result).toContain('# "stored.txt"');
     expect(result).toContain('stored extracted text');
   });
+
+  it('tells the model when the attachment text limit cut a file', async () => {
+    const file = {
+      filename: 'long.txt',
+      source: FileSources.text,
+      text: 'a'.repeat(4000),
+    } as IMongoFile;
+
+    const result = await extractFileContext({
+      attachments: [file],
+      req: makeReq(),
+      tokenCountFn: countTokens,
+    });
+
+    expect(result).toMatch(
+      /\[Cut at the attachment text limit: only the first [\d,]+ of 4,000 characters of this file are above; the rest was not read\. Say so when you answer\.\]/,
+    );
+  });
+
+  it('adds no note when the whole file fits', async () => {
+    const file = {
+      filename: 'short.txt',
+      source: FileSources.text,
+      text: 'short text',
+    } as IMongoFile;
+
+    const result = await extractFileContext({
+      attachments: [file],
+      req: makeReq(),
+      tokenCountFn: countTokens,
+    });
+
+    expect(result).not.toContain('Cut at the attachment text limit');
+  });
 });

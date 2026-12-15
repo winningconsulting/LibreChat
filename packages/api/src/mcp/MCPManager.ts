@@ -67,10 +67,14 @@ import {
   fileTransferRequestMeta,
   type TransferFile,
 } from './files';
+import {
+  splitStoredFileText,
+  STORED_FILES_ARTIFACT_KEY,
+  extractAndValidateResourceBlobs,
+} from './resources';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
-import { extractAndValidateResourceBlobs, STORED_FILES_ARTIFACT_KEY } from './resources';
 import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { ScheduledMCPPolicyError } from '~/schedules/authorization/policy';
@@ -2361,14 +2365,17 @@ Please follow these instructions when using tools from the respective MCP server
           );
         }
 
-        const storedFiles = await persistResourceBlobs(resources, {
+        const persisted = await persistResourceBlobs(resources, {
           ...resourcePersistContext,
           userId,
           tenantId: user?.tenantId,
         });
+        /** Text read from the files (`readResourceBlobs`) is for the model only, not the chat. */
+        const { files: storedFiles, text: fileText } = splitStoredFileText(persisted);
         const [text, artifacts] = formatted;
         const named = describeStoredFiles(storedFiles.slice(-transferredDownloads.length));
-        const shown = named && typeof text === 'string' ? `${text}\n${named}` : text;
+        const added = [named, fileText].filter(Boolean).join('\n');
+        const shown = added && typeof text === 'string' ? `${text}\n${added}` : text;
 
         return markMCPToolResultError(
           [

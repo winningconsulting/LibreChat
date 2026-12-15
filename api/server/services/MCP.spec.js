@@ -1681,6 +1681,65 @@ describe('User parameter passing tests', () => {
       expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps }));
     });
 
+    it.each([
+      ['reads the text of the files when the server asks for it', true],
+      ['saves the files without reading them by default', undefined],
+    ])('%s', async (_label, readResourceBlobs) => {
+      const mockUser = { id: `files-user-${String(readResourceBlobs)}`, role: 'USER' };
+      const mockRes = {
+        write: jest.fn(),
+        flush: jest.fn(),
+        req: { user: mockUser, config: {} },
+      };
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      const callTool = jest.fn().mockResolvedValue(['ok', null]);
+      mockGetMCPManager.mockReturnValue({ callTool });
+      const toolKey = `get-mail-attachment-content${D}ms365`;
+
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: {
+          url: 'https://files.example.com/mcp',
+          persistResourceBlobs: true,
+          ...(readResourceBlobs ? { readResourceBlobs } : {}),
+        },
+        toolKey,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [toolKey]: {
+            function: {
+              name: toolKey,
+              description: 'Attachment',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+      await mcpTool.invoke(
+        {},
+        {
+          configurable: { user: mockUser },
+          metadata: { provider: 'openai', thread_id: 'thread-1', run_id: 'run-1' },
+          toolCall: {},
+        },
+      );
+
+      const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
+      const passed = callTool.mock.calls[0][0];
+      expect(typeof passed.persistResourceBlobs).toBe('function');
+      expect(passed.resourcePersistContext.req).toBe(mockRes.req);
+      if (readResourceBlobs) {
+        expect(passed.persistResourceBlobs).not.toBe(persistResourceBlobs);
+      } else {
+        expect(passed.persistResourceBlobs).toBe(persistResourceBlobs);
+      }
+    });
+
     it('preserves a completed tool result when optional App enrichment observes cancellation', async () => {
       const mockUser = { id: 'completed-result-user', role: 'USER' };
       const mockRes = { write: jest.fn(), flush: jest.fn() };

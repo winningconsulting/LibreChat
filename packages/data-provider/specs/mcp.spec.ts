@@ -72,6 +72,29 @@ describe('MCPOptionsSchema', () => {
       }
     });
 
+    it('accepts readResourceBlobs only from operator config', () => {
+      const on = MCPOptionsSchema.safeParse({
+        type: 'streamable-http',
+        url: 'https://mcp-server.com/http',
+        persistResourceBlobs: true,
+        readResourceBlobs: true,
+      });
+      expect(on.success).toBe(true);
+      if (on.success) {
+        expect(on.data.readResourceBlobs).toBe(true);
+      }
+      const user = MCPServerUserInputSchema.safeParse({
+        type: 'sse',
+        url: 'https://mcp-server.com/sse',
+        readResourceBlobs: true,
+      });
+      expect(user.success).toBe(true);
+      if (user.success) {
+        expect('readResourceBlobs' in user.data).toBe(false);
+      }
+      expect(MCP_USER_INPUT_FIELDS.has('readResourceBlobs')).toBe(false);
+    });
+
     it('accepts fileTransfers only from operator config', () => {
       const on = MCPOptionsSchema.safeParse({
         type: 'streamable-http',

@@ -3,6 +3,7 @@ import {
   DEFAULT_MCP_RESOURCE_BLOB_MAX_FILES,
   MCPResourceBlobError,
   extractAndValidateResourceBlobs,
+  looksLikeEmail,
 } from './files';
 
 function pdfBlob(extra = ''): string {
@@ -11,6 +12,21 @@ function pdfBlob(extra = ''): string {
 
 function zipBlob(): string {
   return Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00]).toString('base64');
+}
+
+const EMAIL = [
+  'From: Sender <sender@example.com>',
+  'To: recipient@example.com',
+  'Subject: Pedido de proposta',
+  'Date: Mon, 14 Dec 2026 15:10:00 +0000',
+  'MIME-Version: 1.0',
+  'Content-Type: text/plain; charset=utf-8',
+  '',
+  'O texto do anexo é lido.',
+].join('\r\n');
+
+function emailBlob(text = EMAIL): string {
+  return Buffer.from(text).toString('base64');
 }
 
 const PNG = Buffer.concat([
@@ -143,9 +159,126 @@ describe('extractAndValidateResourceBlobs', () => {
     expect(() =>
       extractAndValidateResourceBlobs([
         resourcePart({
-          uri: 'wdocs://file/a/note.txt',
+          uri: 'wdocs://file/a/page.html',
+          mimeType: 'text/html',
+          blob: Buffer.from('<p>hi</p>').toString('base64'),
+        }),
+      ]),
+    ).toThrow(MCPResourceBlobError);
+  });
+
+  it('accepts Word, OpenDocument and Excel 97-2003 files by their signatures', () => {
+    const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]).toString(
+      'base64',
+    );
+    const result = extractAndValidateResourceBlobs([
+      resourcePart({
+        uri: 'file:///report.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        blob: zipBlob(),
+      }),
+      resourcePart({
+        uri: 'file:///notes.odt',
+        mimeType: 'application/vnd.oasis.opendocument.text',
+        blob: zipBlob(),
+      }),
+      resourcePart({
+        uri: 'file:///figures.ods',
+        mimeType: 'application/vnd.oasis.opendocument.spreadsheet',
+        blob: zipBlob(),
+      }),
+      resourcePart({ uri: 'file:///old.xls', mimeType: 'application/vnd.ms-excel', blob: ole }),
+    ]);
+    expect(result.resources.map((r) => r.filename)).toEqual([
+      'report.docx',
+      'notes.odt',
+      'figures.ods',
+      'old.xls',
+    ]);
+  });
+
+  it('rejects an Excel 97-2003 file whose bytes are not one', () => {
+    expect(() =>
+      extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: 'file:///old.xls',
+          mimeType: 'application/vnd.ms-excel',
+          blob: zipBlob(),
+        }),
+      ]),
+    ).toThrow('not a valid Excel 97-2003 workbook');
+  });
+
+  it('accepts text files, under their common names too', () => {
+    const text = (value: string) => Buffer.from(value).toString('base64');
+    const result = extractAndValidateResourceBlobs([
+      resourcePart({ uri: 'file:///a.csv', mimeType: 'text/csv', blob: text('a,b\n1,2') }),
+      resourcePart({ uri: 'file:///b.txt', mimeType: 'text/plain', blob: text('olá') }),
+      resourcePart({ uri: 'file:///server.log', mimeType: 'text/plain', blob: text('line') }),
+      resourcePart({ uri: 'file:///c.markdown', mimeType: 'text/markdown', blob: text('# c') }),
+      resourcePart({ uri: 'file:///d.json', mimeType: 'application/json', blob: text('{}') }),
+    ]);
+    expect(result.resources.map((r) => r.mimeType)).toEqual([
+      'text/csv',
+      'text/plain',
+      'text/plain',
+      'text/markdown',
+      'application/json',
+    ]);
+  });
+
+  it('rejects a text file that holds binary bytes', () => {
+    expect(() =>
+      extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: 'file:///b.txt',
           mimeType: 'text/plain',
-          blob: Buffer.from('hi').toString('base64'),
+          blob: Buffer.from([0x68, 0x00, 0x69]).toString('base64'),
+        }),
+      ]),
+    ).toThrow('not a text file');
+  });
+
+  it('names a file without an extension after its type', () => {
+    const result = extractAndValidateResourceBlobs([
+      resourcePart({ uri: 'file:///download', mimeType: 'application/pdf', blob: pdfBlob() }),
+    ]);
+    expect(result.resources[0].filename).toBe('download.pdf');
+  });
+
+  it('takes the type from the extension when the file came with a generic type', () => {
+    const result = extractAndValidateResourceBlobs([
+      resourcePart({
+        uri: 'file:///Proposta.pdf',
+        mimeType: 'application/octet-stream',
+        blob: pdfBlob(),
+      }),
+    ]);
+    expect(result.resources[0]).toMatchObject({
+      filename: 'Proposta.pdf',
+      mimeType: 'application/pdf',
+    });
+  });
+
+  it('still checks the bytes of a file typed by its extension', () => {
+    expect(() =>
+      extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: 'file:///Proposta.pdf',
+          mimeType: 'application/octet-stream',
+          blob: zipBlob(),
+        }),
+      ]),
+    ).toThrow('not a valid PDF');
+  });
+
+  it('rejects a generic type when the extension names no allowed type', () => {
+    expect(() =>
+      extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: 'file:///setup.exe',
+          mimeType: 'application/octet-stream',
+          blob: zipBlob(),
         }),
       ]),
     ).toThrow(MCPResourceBlobError);
@@ -300,5 +433,86 @@ describe('extractAndValidateResourceBlobs', () => {
         }),
       ]),
     ).toThrow(/not a valid PDF/);
+  });
+
+  describe('e-mail messages', () => {
+    it('accepts a message sent as message/rfc822 and names it .eml', () => {
+      const result = extractAndValidateResourceBlobs([
+        resourcePart({ uri: 'file:///download', mimeType: 'message/rfc822', blob: emailBlob() }),
+      ]);
+      expect(result.resources[0]).toMatchObject({
+        filename: 'download.eml',
+        mimeType: 'message/rfc822',
+      });
+    });
+
+    it('recognizes an attached message sent with a generic type under its subject', () => {
+      const result = extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: `file:///${encodeURIComponent('Re: Relatório v2.1')}`,
+          mimeType: 'application/octet-stream',
+          blob: emailBlob(),
+        }),
+      ]);
+      expect(result.resources[0]).toMatchObject({
+        filename: 'Re: Relatório v2.1.eml',
+        mimeType: 'message/rfc822',
+      });
+    });
+
+    it('recognizes a message labeled text/plain when the name is not a text file', () => {
+      const result = extractAndValidateResourceBlobs([
+        resourcePart({ uri: 'file:///Proposta', mimeType: 'text/plain', blob: emailBlob() }),
+      ]);
+      expect(result.resources[0].mimeType).toBe('message/rfc822');
+    });
+
+    it('keeps a .txt file as text even when its lines look like mail', () => {
+      const result = extractAndValidateResourceBlobs([
+        resourcePart({ uri: 'file:///notas.txt', mimeType: 'text/plain', blob: emailBlob() }),
+      ]);
+      expect(result.resources[0]).toMatchObject({ filename: 'notas.txt', mimeType: 'text/plain' });
+    });
+
+    it('folds the dots of a subject so the name passes the path check', () => {
+      const result = extractAndValidateResourceBlobs([
+        resourcePart({
+          uri: `file:///${encodeURIComponent('Aguardo resposta...')}`,
+          mimeType: 'application/octet-stream',
+          blob: emailBlob(),
+        }),
+      ]);
+      expect(result.resources[0].filename).toBe('Aguardo resposta.eml');
+    });
+
+    it('rejects message/rfc822 whose bytes are not a message', () => {
+      expect(() =>
+        extractAndValidateResourceBlobs([
+          resourcePart({ uri: 'file:///x.eml', mimeType: 'message/rfc822', blob: pdfBlob() }),
+        ]),
+      ).toThrow(/not a valid e-mail message/);
+    });
+
+    it('still rejects a generic file without a known extension that is not a message', () => {
+      expect(() =>
+        extractAndValidateResourceBlobs([
+          resourcePart({
+            uri: 'file:///download',
+            mimeType: 'application/octet-stream',
+            blob: emailBlob('Subject: only a subject\r\n\r\nbody'),
+          }),
+        ]),
+      ).toThrow(MCPResourceBlobError);
+    });
+
+    it('tells a message from other text by its header block', () => {
+      expect(looksLikeEmail(Buffer.from(EMAIL))).toBe(true);
+      expect(looksLikeEmail(Buffer.from('From: a@b.pt\r\n\r\nno other header'))).toBe(false);
+      expect(looksLikeEmail(Buffer.from('Hello\r\nFrom: a@b.pt\r\nDate: x\r\n\r\n'))).toBe(false);
+      expect(looksLikeEmail(Buffer.from(' From: a@b.pt\r\nDate: x\r\n\r\n'))).toBe(false);
+      expect(looksLikeEmail(Buffer.from('From: a@b.pt\r\nDate: x'))).toBe(false);
+      expect(looksLikeEmail(Buffer.concat([Buffer.from(EMAIL), Buffer.from([0])]))).toBe(true);
+      expect(looksLikeEmail(Buffer.from([0x46, 0x72, 0x00]))).toBe(false);
+    });
   });
 });

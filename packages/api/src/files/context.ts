@@ -30,6 +30,19 @@ export function getAttachmentTitleText(files?: TFile[] | null): string {
 }
 
 /**
+ * Note placed right after a file's text when the attachment text limit cut it, so the model
+ * knows it has only the beginning of the file instead of taking it for the whole.
+ */
+export function getTruncationNote(readChars: number, totalChars: number): string {
+  const format = (value: number) => value.toLocaleString('en-US');
+  return (
+    `[Cut at the attachment text limit: only the first ${format(readChars)} of ` +
+    `${format(totalChars)} characters of this file are above; the rest was not read. ` +
+    'Say so when you answer.]'
+  );
+}
+
+/**
  * Extracts text context from attachments and returns formatted text.
  * This handles text that was already extracted from files (OCR, transcriptions, document text, etc.)
  * @param params - The parameters object
@@ -84,7 +97,10 @@ export async function extractFileContext({
         );
       }
 
-      resultText += `${!resultText ? 'Attached document(s):\n```md' : '\n\n---\n\n'}# "${file.filename}"\n${limitedText}\n`;
+      const note = wasTruncated
+        ? `\n${getTruncationNote(limitedText.length, file.text.length)}\n`
+        : '';
+      resultText += `${!resultText ? 'Attached document(s):\n```md' : '\n\n---\n\n'}# "${file.filename}"\n${limitedText}\n${note}`;
     }
   }
 

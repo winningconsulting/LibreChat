@@ -62,6 +62,7 @@ const {
 } = require('@librechat/api');
 const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
 const { readTransferFiles } = require('~/server/services/MCP/readTransferFiles');
+const { withResourceText } = require('~/server/services/MCP/readResourceText');
 const {
   Time,
   CacheKeys,
@@ -1363,6 +1364,7 @@ function createToolInstance({
       const requestBody = config?.configurable?.requestBody ?? capturedRequestBody;
       const shouldPersistResourceBlobs = capturedServerConfig?.persistResourceBlobs === true;
       const shouldTransferFiles = capturedServerConfig?.fileTransfers === true;
+      const shouldReadResourceBlobs = capturedServerConfig?.readResourceBlobs === true;
       const persistReq = res?.req;
       /**
        * The upstream-token closure is built at the request boundary (where
@@ -1423,7 +1425,9 @@ function createToolInstance({
           mcpApps: capturedMCPApps,
           ...(shouldPersistResourceBlobs || shouldTransferFiles
             ? {
-                persistResourceBlobs,
+                persistResourceBlobs: shouldReadResourceBlobs
+                  ? withResourceText(persistResourceBlobs)
+                  : persistResourceBlobs,
                 resourcePersistContext: persistReq
                   ? {
                       req: persistReq,
