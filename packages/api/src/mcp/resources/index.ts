@@ -22,6 +22,7 @@ export { splitStoredFileText } from './text';
 export {
   KEEP_FILE_ARGUMENT,
   addKeepFileArgument,
+  addKeepFileArgumentToTools,
   keepsFilesOnRequest,
   takeKeepFileArgument,
 } from './keep';

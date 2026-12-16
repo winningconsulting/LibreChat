@@ -1,3 +1,4 @@
+import type { LCAvailableTools } from '../types';
 import type { JsonSchema } from '../files';
 
 /**
@@ -30,6 +31,24 @@ export function addKeepFileArgument<T extends JsonSchema>(schema: T): T {
       [KEEP_FILE_ARGUMENT]: { type: 'boolean', description: KEEP_FILE_DESCRIPTION },
     },
   };
+}
+
+/** Adds the keep-file argument to every tool of a catalog. */
+export function addKeepFileArgumentToTools(tools: LCAvailableTools): LCAvailableTools {
+  const result: LCAvailableTools = {};
+  for (const [name, tool] of Object.entries(tools)) {
+    const parameters = tool.function?.parameters as JsonSchema | undefined;
+    result[name] = parameters
+      ? {
+          ...tool,
+          function: {
+            ...tool.function,
+            parameters: addKeepFileArgument(parameters) as typeof tool.function.parameters,
+          },
+        }
+      : tool;
+  }
+  return result;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

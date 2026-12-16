@@ -59,6 +59,26 @@ describe('MCPServerInspector', () => {
       });
     });
 
+    it('adds the keep-file argument to the tools of a server that keeps files on request', async () => {
+      const rawConfig = {
+        type: 'stdio',
+        command: 'node',
+        args: ['server.js'],
+        persistResourceBlobs: 'onRequest',
+      } as t.MCPOptions;
+      mockDetectOAuthRequirement.mockResolvedValue({
+        requiresOAuth: false,
+        method: 'no-metadata-found',
+      });
+
+      const result = await MCPServerInspector.inspect('test_server', rawConfig, mockConnection);
+
+      const parameters = result.toolFunctions?.listFiles_mcp_test_server.function.parameters as {
+        properties?: Record<string, unknown>;
+      };
+      expect(parameters.properties).toHaveProperty('keep_file_in_conversation');
+    });
+
     it('should detect OAuth and skip capabilities fetch for streamable-http server', async () => {
       const rawConfig: t.MCPOptions = {
         type: 'streamable-http',

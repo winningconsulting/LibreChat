@@ -2,6 +2,7 @@ import type { JsonSchema } from '../files';
 import {
   KEEP_FILE_ARGUMENT,
   addKeepFileArgument,
+  addKeepFileArgumentToTools,
   keepsFilesOnRequest,
   takeKeepFileArgument,
 } from './keep';
@@ -45,6 +46,19 @@ describe('addKeepFileArgument', () => {
       properties: { [KEEP_FILE_ARGUMENT]: { type: 'string' as const } },
     };
     expect(addKeepFileArgument(schema)).toBe(schema);
+  });
+});
+
+describe('addKeepFileArgumentToTools', () => {
+  it('adds the argument to every tool of a catalog', () => {
+    const tools = addKeepFileArgumentToTools({
+      a: { type: 'function', function: { name: 'a', parameters: { type: 'object' } } },
+      b: { type: 'function', function: { name: 'b', parameters: { type: 'object' } } },
+    } as never);
+    for (const tool of Object.values(tools)) {
+      const parameters = tool.function.parameters as JsonSchema;
+      expect(parameters.properties).toHaveProperty(KEEP_FILE_ARGUMENT);
+    }
   });
 });
 

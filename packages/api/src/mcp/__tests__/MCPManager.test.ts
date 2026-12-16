@@ -686,6 +686,36 @@ describe('MCPManager', () => {
       expect(mockLogger.warn).not.toHaveBeenCalled();
     });
 
+    it('adds the keep-file argument to the tools of a server that keeps files on request', async () => {
+      (MCPServerInspector.getToolCatalog as jest.Mock) = jest.fn().mockResolvedValue({
+        tools: {
+          [`test_tool_mcp_${serverName}`]: {
+            type: 'function',
+            function: {
+              name: `test_tool_mcp_${serverName}`,
+              description: 'Test tool',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+      mockAppConnections({ has: jest.fn().mockResolvedValue(true) });
+      (mockRegistryInstance.getServerConfig as jest.Mock).mockResolvedValue({
+        type: 'stdio',
+        command: 'test',
+        args: [],
+        persistResourceBlobs: 'onRequest',
+      });
+      const manager = await MCPManager.createInstance(newMCPServersConfig());
+
+      const result = await manager.getServerToolFunctions(userId, serverName);
+
+      const parameters = result?.[`test_tool_mcp_${serverName}`].function.parameters as {
+        properties?: Record<string, unknown>;
+      };
+      expect(parameters.properties).toHaveProperty('keep_file_in_conversation');
+    });
+
     it('leases a cached user connection while reading its tool metadata', async () => {
       let finishInspection: ((tools: t.LCAvailableTools) => void) | undefined;
       const inspection = new Promise<t.LCAvailableTools>((resolve) => {
