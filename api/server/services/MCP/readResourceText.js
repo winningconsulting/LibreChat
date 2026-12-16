@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const fs = require('fs/promises');
@@ -220,7 +221,7 @@ async function readResourceText({ req, resource, storedFile }) {
             filename,
             mimeType: resource.mimeType,
             buffer: resource.buffer,
-            file_id: storedFile?.file_id,
+            file_id: storedFile?.file_id ?? crypto.randomUUID(),
           });
     if (!text?.trim()) {
       return `Attached document "${filename}": no text was found in it.`;
@@ -264,4 +265,29 @@ function withResourceText(persist) {
   };
 }
 
-module.exports = { readResourceText, withResourceText };
+/**
+ * For a server that keeps files only on request (`persistResourceBlobs: 'onRequest'`), on a
+ * call where the model did not ask to keep them: documents are read for the model and not
+ * stored. Images are stored, since they have no text and the chat is the only way to use them.
+ *
+ * @param {import('@librechat/api').PersistResourceBlobs} persist
+ * @returns {import('@librechat/api').PersistResourceBlobs}
+ */
+function readWithoutKeeping(persist) {
+  return async (resources, context) => {
+    const isImage = (resource) => resource.mimeType.startsWith('image/');
+    const images = resources.filter(isImage);
+    const storedImages = images.length ? await persist(images, context) : [];
+    let nextImage = 0;
+    return Promise.all(
+      resources.map(async (resource) => {
+        if (isImage(resource)) {
+          return storedImages[nextImage++];
+        }
+        return { readText: await readResourceText({ req: context.req, resource }) };
+      }),
+    ).then((files) => files.filter(Boolean));
+  };
+}
+
+module.exports = { readResourceText, withResourceText, readWithoutKeeping };

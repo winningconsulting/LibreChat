@@ -59,10 +59,12 @@ const {
   getMCPUserConnectionPoolKey,
   bindScheduledMCPInvocation,
   ScheduledMCPPolicyError,
+  keepsFilesOnRequest,
+  takeKeepFileArgument,
 } = require('@librechat/api');
 const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
 const { readTransferFiles } = require('~/server/services/MCP/readTransferFiles');
-const { withResourceText } = require('~/server/services/MCP/readResourceText');
+const { withResourceText, readWithoutKeeping } = require('~/server/services/MCP/readResourceText');
 const {
   Time,
   CacheKeys,
@@ -1362,9 +1364,24 @@ function createToolInstance({
         config?.configurable?.userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
 
       const requestBody = config?.configurable?.requestBody ?? capturedRequestBody;
-      const shouldPersistResourceBlobs = capturedServerConfig?.persistResourceBlobs === true;
       const shouldTransferFiles = capturedServerConfig?.fileTransfers === true;
       const shouldReadResourceBlobs = capturedServerConfig?.readResourceBlobs === true;
+      /** With `onRequest` the model decides per call, through an argument the server never sees. */
+      const keepsOnRequest = keepsFilesOnRequest(capturedServerConfig);
+      const { keep: modelKeepsFile, args: callArguments } = keepsOnRequest
+        ? takeKeepFileArgument(toolArguments)
+        : { keep: false, args: toolArguments };
+      const shouldPersistResourceBlobs =
+        capturedServerConfig?.persistResourceBlobs === true || (keepsOnRequest && modelKeepsFile);
+      /** Saves the server's files to the conversation, reads them for the model, or both. */
+      let resourceFiles;
+      if (shouldPersistResourceBlobs || shouldTransferFiles) {
+        resourceFiles = shouldReadResourceBlobs
+          ? withResourceText(persistResourceBlobs)
+          : persistResourceBlobs;
+      } else if (keepsOnRequest && shouldReadResourceBlobs) {
+        resourceFiles = readWithoutKeeping(persistResourceBlobs);
+      }
       const persistReq = res?.req;
       /**
        * The upstream-token closure is built at the request boundary (where
@@ -1387,7 +1404,7 @@ function createToolInstance({
            *  a redundant server-name prefix calls the ORIGINAL tool. */
           toolName: serverToolName,
           provider,
-          toolArguments,
+          toolArguments: callArguments,
           options: {
             signal: derivedSignal,
           },
@@ -1423,11 +1440,9 @@ function createToolInstance({
           upstreamTokenProviderResolver: capturedUpstreamTokenProviderResolver,
           oboIdentityContext: capturedOboIdentityContext,
           mcpApps: capturedMCPApps,
-          ...(shouldPersistResourceBlobs || shouldTransferFiles
+          ...(resourceFiles
             ? {
-                persistResourceBlobs: shouldReadResourceBlobs
-                  ? withResourceText(persistResourceBlobs)
-                  : persistResourceBlobs,
+                persistResourceBlobs: resourceFiles,
                 resourcePersistContext: persistReq
                   ? {
                       req: persistReq,

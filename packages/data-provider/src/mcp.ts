@@ -292,8 +292,11 @@ const BaseOptionsSchema = z.object({
    * When true, embedded resource blobs from this server's tool results are
    * validated and persisted as conversation file attachments. Default: false.
    * Opt-in only; intended for trusted operator-configured servers.
+   * `onRequest` keeps a file only when the model sets the `keep_file_in_conversation`
+   * argument that is added to this server's tools; otherwise, with `readResourceBlobs`,
+   * the file is only read. Images are always kept, since they have no text to read.
    */
-  persistResourceBlobs: z.boolean().optional(),
+  persistResourceBlobs: z.union([z.boolean(), z.literal('onRequest')]).optional(),
   /**
    * When true, the text of each file this server returns (a persisted resource
    * blob or a transferred file) is read the way an upload is read and added to

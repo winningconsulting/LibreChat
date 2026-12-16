@@ -21,7 +21,7 @@ jest.mock('~/server/services/Config', () => ({
   checkCapability: (...args) => mockCheckCapability(...args),
 }));
 
-const { readResourceText, withResourceText } = require('./readResourceText');
+const { readResourceText, withResourceText, readWithoutKeeping } = require('./readResourceText');
 
 const req = (fileConfig) => ({ user: { id: 'user1' }, config: { fileConfig } });
 const pdf = {
@@ -135,6 +135,22 @@ describe('readResourceText', () => {
     expect(text).toContain('# "notes.txt"\nhello');
   });
 
+  it('gives the reader a file id of its own when the file is not stored', async () => {
+    mockParseText.mockResolvedValue({ text: 'hello' });
+    await readResourceText({
+      req: req(),
+      resource: {
+        ...pdf,
+        filename: 'notes.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('hello'),
+      },
+    });
+    const { file_id } = mockParseText.mock.calls[0][0];
+    expect(typeof file_id).toBe('string');
+    expect(file_id.length).toBeGreaterThan(0);
+  });
+
   it('keeps quotes and line breaks in a name out of the frame', async () => {
     mockHandleFileUpload.mockResolvedValue({ text: 'x' });
     const text = await readResourceText({
@@ -212,5 +228,41 @@ describe('withResourceText', () => {
     expect(persist).toHaveBeenCalledTimes(1);
     expect(stored[0].readText).toContain('pdf text');
     expect(stored[1]).toEqual({ file_id: 'id-1', filename: 'chart.png' });
+  });
+});
+
+describe('readWithoutKeeping', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.RAG_API_URL;
+  });
+
+  it('reads a document without storing it', async () => {
+    mockHandleFileUpload.mockResolvedValue({ text: 'pdf text' });
+    const persist = jest.fn();
+
+    const result = await readWithoutKeeping(persist)([pdf], { req: req() });
+
+    expect(persist).not.toHaveBeenCalled();
+    expect(result).toHaveLength(1);
+    expect(result[0].file_id).toBeUndefined();
+    expect(result[0].readText).toContain('pdf text');
+  });
+
+  it('stores images, which have no text to read', async () => {
+    mockHandleFileUpload.mockResolvedValue({ text: 'pdf text' });
+    const image = { ...pdf, filename: 'chart.png', mimeType: 'image/png' };
+    const persist = jest.fn(async (resources) =>
+      resources.map((resource) => ({ file_id: 'img-1', filename: resource.filename })),
+    );
+
+    const result = await readWithoutKeeping(persist)([pdf, image], { req: req() });
+
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist.mock.calls[0][0]).toEqual([image]);
+    expect(result).toEqual([
+      expect.objectContaining({ readText: expect.stringContaining('pdf text') }),
+      { file_id: 'img-1', filename: 'chart.png' },
+    ]);
   });
 });

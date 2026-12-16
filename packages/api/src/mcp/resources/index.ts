@@ -18,3 +18,10 @@ export { collectStoredFileAttachments, enqueueStoredFileAttachments } from './at
 export type { StoredFileAttachment } from './attachments';
 
 export { splitStoredFileText } from './text';
+
+export {
+  KEEP_FILE_ARGUMENT,
+  addKeepFileArgument,
+  keepsFilesOnRequest,
+  takeKeepFileArgument,
+} from './keep';

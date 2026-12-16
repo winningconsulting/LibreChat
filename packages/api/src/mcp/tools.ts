@@ -15,6 +15,7 @@ import type { LCAvailableTools, LCFunctionTool, ParsedServerConfig } from './typ
 import type { MCPClientCapabilityProfile } from './capabilities';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
 import { canUseAppConnection, requiresEphemeralUserConnection } from './utils';
+import { addKeepFileArgument, keepsFilesOnRequest } from './resources/keep';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { presentFileArguments, type JsonSchema } from './files';
@@ -152,7 +153,7 @@ export interface MCPToolCacheService {
 export function formatMCPServerTools(
   serverName: string,
   tools: MCPToolInput[],
-  options?: { fileTransfers?: boolean },
+  options?: { fileTransfers?: boolean; keepFileOnRequest?: boolean },
 ): LCAvailableTools {
   const serverTools: LCAvailableTools = {};
   const keyServerName = normalizeServerName(serverName);
@@ -166,20 +167,23 @@ export function formatMCPServerTools(
     }
     const keyToolName = keyToolNames.get(tool.name) ?? tool.name;
     const name = `${keyToolName}${Constants.mcp_delimiter}${keyServerName}`;
+    const parameters = tool.inputSchema
+      ? (normalizeJsonSchema(
+          resolveJsonSchemaRefs(
+            options?.fileTransfers
+              ? presentFileArguments(tool.inputSchema as JsonSchema)
+              : tool.inputSchema,
+          ),
+        ) as JsonSchemaType)
+      : ({ type: 'object', properties: {} } as JsonSchemaType);
     const entry: LCFunctionTool = {
       type: 'function',
       ['function']: {
         name,
         description: tool.description ?? '',
-        parameters: tool.inputSchema
-          ? (normalizeJsonSchema(
-              resolveJsonSchemaRefs(
-                options?.fileTransfers
-                  ? presentFileArguments(tool.inputSchema as JsonSchema)
-                  : tool.inputSchema,
-              ),
-            ) as JsonSchemaType)
-          : ({ type: 'object', properties: {} } as JsonSchemaType),
+        parameters: options?.keepFileOnRequest
+          ? (addKeepFileArgument(parameters as JsonSchema) as JsonSchemaType)
+          : parameters,
       },
     };
     if (keyToolName !== tool.name) {
@@ -338,6 +342,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
       /** Cache keys are model-facing and must match runtime tool instance names. */
       const serverTools = formatMCPServerTools(serverName, tools, {
         fileTransfers: serverConfig?.fileTransfers === true,
+        keepFileOnRequest: keepsFilesOnRequest(serverConfig),
       });
 
       const resolvedConfig = await resolveCacheConfig(userId, serverName, serverConfig);

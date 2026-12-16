@@ -42,4 +42,13 @@ describe('splitStoredFileText', () => {
     expect(text).toBe('only text');
     expect(files.every((file) => !('readText' in file))).toBe(true);
   });
+
+  it('keeps the text of a file that was only read and leaves it out of the stored files', () => {
+    const { files, text } = splitStoredFileText([
+      { readText: 'read only text' } as StoredResourceFile,
+      stored({ file_id: 'kept', type: 'image/png', filename: 'chart.png' }),
+    ]);
+    expect(text).toBe('read only text');
+    expect(files.map((file) => file.file_id)).toEqual(['kept']);
+  });
 });

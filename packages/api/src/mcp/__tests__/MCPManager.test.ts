@@ -1015,6 +1015,32 @@ describe('MCPManager', () => {
       expect(storedFiles[0].file_id).toBe('stored-0');
       expect(storedFiles[0]).not.toHaveProperty('readText');
     });
+
+    it('gives the model the text of a file that was only read, with nothing stored', async () => {
+      const manager = new MCPManager();
+      jest.spyOn(manager, 'getConnection').mockResolvedValue(createConnection());
+      const readOnly = jest.fn(async (resources: { filename: string }[]) =>
+        resources.map(() => ({ readText: 'Attached document(s): Quarterly figures' })),
+      );
+
+      const [text, artifacts] = (await manager.callTool({
+        user: mockUser,
+        serverName,
+        serverConfig: { ...serverConfig, persistResourceBlobs: 'onRequest' } as t.SSEOptions,
+        toolName: 'get-mail-attachment-content',
+        provider: 'openai',
+        flowManager: mockFlowManager,
+        persistResourceBlobs: readOnly as never,
+        resourcePersistContext: {
+          req: { user: { id: mockUser.id }, config: {} },
+        } as never,
+      })) as [string, Record<string, unknown> | undefined];
+
+      expect(readOnly).toHaveBeenCalledTimes(1);
+      expect(text).toContain('Quarterly figures');
+      expect(text).not.toContain('Attached file:');
+      expect((artifacts?.stored_files as unknown[] | undefined) ?? []).toHaveLength(0);
+    });
   });
 
   describe('callTool - scheduled authority boundary', () => {

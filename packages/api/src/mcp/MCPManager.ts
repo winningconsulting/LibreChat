@@ -2214,8 +2214,10 @@ Please follow these instructions when using tools from the respective MCP server
         }
         this.checkIdleConnections();
         const toolResult = result as t.MCPToolCallResponse;
+        /** With `onRequest` the caller passes a function only for a call that keeps or reads
+         *  the file, so the function's presence decides. */
         const shouldPersistBlobs =
-          rawConfig.persistResourceBlobs === true && typeof persistResourceBlobs === 'function';
+          !!rawConfig.persistResourceBlobs && typeof persistResourceBlobs === 'function';
         const extractedBlobs = shouldPersistBlobs
           ? extractAndValidateResourceBlobs(toolResult?.content)
           : undefined;
