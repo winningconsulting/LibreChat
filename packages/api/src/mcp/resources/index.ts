@@ -21,6 +21,7 @@ export { splitStoredFileText } from './text';
 
 export {
   KEEP_FILE_ARGUMENT,
+  READ_ONLY_NOTE,
   addKeepFileArgument,
   addKeepFileArgumentToTools,
   keepsFilesOnRequest,

@@ -21,6 +21,7 @@ jest.mock('~/server/services/Config', () => ({
   checkCapability: (...args) => mockCheckCapability(...args),
 }));
 
+const { READ_ONLY_NOTE } = require('@librechat/api');
 const { readResourceText, withResourceText, readWithoutKeeping } = require('./readResourceText');
 
 const req = (fileConfig) => ({ user: { id: 'user1' }, config: { fileConfig } });
@@ -247,6 +248,25 @@ describe('readWithoutKeeping', () => {
     expect(result).toHaveLength(1);
     expect(result[0].file_id).toBeUndefined();
     expect(result[0].readText).toContain('pdf text');
+  });
+
+  it('tells the model once, after the last document, that the files were only read', async () => {
+    mockHandleFileUpload.mockResolvedValue({ text: 'pdf text' });
+    const second = { ...pdf, filename: 'notes.pdf', uri: 'file:///notes.pdf' };
+
+    const result = await readWithoutKeeping(jest.fn())([pdf, second], { req: req() });
+
+    expect(result[0].readText).not.toContain(READ_ONLY_NOTE);
+    expect(result[1].readText.endsWith(READ_ONLY_NOTE)).toBe(true);
+  });
+
+  it('adds no note when only images came back', async () => {
+    const image = { ...pdf, filename: 'chart.png', mimeType: 'image/png' };
+    const persist = jest.fn(async () => [{ file_id: 'img-1', filename: 'chart.png' }]);
+
+    const result = await readWithoutKeeping(persist)([image], { req: req() });
+
+    expect(result).toEqual([{ file_id: 'img-1', filename: 'chart.png' }]);
   });
 
   it('stores images, which have no text to read', async () => {

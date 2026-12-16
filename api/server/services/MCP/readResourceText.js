@@ -16,6 +16,7 @@ const {
 const {
   parseText,
   countTokens,
+  READ_ONLY_NOTE,
   getTruncationNote,
   processTextWithTokenLimit,
   extractInspectableFileText,
@@ -279,14 +280,19 @@ function readWithoutKeeping(persist) {
     const images = resources.filter(isImage);
     const storedImages = images.length ? await persist(images, context) : [];
     let nextImage = 0;
-    return Promise.all(
+    const files = await Promise.all(
       resources.map(async (resource) => {
         if (isImage(resource)) {
           return storedImages[nextImage++];
         }
         return { readText: await readResourceText({ req: context.req, resource }) };
       }),
-    ).then((files) => files.filter(Boolean));
+    );
+    const lastRead = files.findLastIndex((file) => file?.readText != null);
+    if (lastRead >= 0) {
+      files[lastRead] = { readText: `${files[lastRead].readText}\n${READ_ONLY_NOTE}` };
+    }
+    return files.filter(Boolean);
   };
 }
 

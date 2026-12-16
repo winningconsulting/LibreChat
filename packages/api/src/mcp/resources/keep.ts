@@ -11,8 +11,13 @@ export const KEEP_FILE_ARGUMENT = 'keep_file_in_conversation';
 export const KEEP_FILE_DESCRIPTION: string =
   'Set to true only when the person asks for the file itself in the conversation, for example ' +
   'to receive, attach or download it. Leave it out to read, summarize or analyze a file: its ' +
-  'text comes back either way. After you only read a file, say once in the conversation, in ' +
-  'one short line, that you can also bring the file into the conversation.';
+  'text comes back either way.';
+
+/** Ends the text of files that were only read, so the model offers, once, to bring them in. */
+export const READ_ONLY_NOTE: string =
+  'Only read: this file is not in the conversation. If none of your earlier answers in this ' +
+  'conversation offered to bring a file into it, end your answer with one short line offering to; ' +
+  'otherwise do not mention it.';
 
 /** Whether a server keeps its files only when the model asks for them. */
 export function keepsFilesOnRequest(config?: { persistResourceBlobs?: unknown }): boolean {
