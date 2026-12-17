@@ -72,22 +72,15 @@ describe('MCPOptionsSchema', () => {
       }
     });
 
-    it('accepts onRequest, which keeps a file only when the model asks for it', () => {
-      const onRequest = MCPOptionsSchema.safeParse({
-        type: 'streamable-http',
-        url: 'https://mcp-server.com/http',
-        persistResourceBlobs: 'onRequest',
-      });
-      expect(onRequest.success).toBe(true);
-      if (onRequest.success) {
-        expect(onRequest.data.persistResourceBlobs).toBe('onRequest');
+    it('accepts only true or false for persistResourceBlobs', () => {
+      for (const value of ['onRequest', 'always']) {
+        const other = MCPOptionsSchema.safeParse({
+          type: 'streamable-http',
+          url: 'https://mcp-server.com/http',
+          persistResourceBlobs: value,
+        });
+        expect(other.success).toBe(false);
       }
-      const other = MCPOptionsSchema.safeParse({
-        type: 'streamable-http',
-        url: 'https://mcp-server.com/http',
-        persistResourceBlobs: 'always',
-      });
-      expect(other.success).toBe(false);
     });
 
     it('accepts readResourceBlobs only from operator config', () => {

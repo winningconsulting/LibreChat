@@ -59,13 +59,10 @@ const {
   getMCPUserConnectionPoolKey,
   bindScheduledMCPInvocation,
   ScheduledMCPPolicyError,
-  keepsFilesOnRequest,
-  takeKeepFileArgument,
 } = require('@librechat/api');
 const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
 const { readTransferFiles } = require('~/server/services/MCP/readTransferFiles');
 const { withResourceText, readWithoutKeeping } = require('~/server/services/MCP/readResourceText');
-const { joinKeptCall, keptCallKey } = require('~/server/services/MCP/joinKeptCalls');
 const {
   Time,
   CacheKeys,
@@ -1298,7 +1295,7 @@ function createToolInstance({
   const normalizedToolKey = `${toolName}${Constants.mcp_delimiter}${normalizeServerName(serverName)}`;
 
   /** @type {(toolArguments: Object | string, config?: GraphRunnableConfig) => Promise<unknown>} */
-  const callServer = async (toolArguments, config) => {
+  const _call = async (toolArguments, config) => {
     const effectiveUser = config?.configurable?.user ?? capturedUser;
     const permissionUser = effectiveUser;
     /** @type {string | undefined} */
@@ -1365,22 +1362,17 @@ function createToolInstance({
         config?.configurable?.userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
 
       const requestBody = config?.configurable?.requestBody ?? capturedRequestBody;
+      const shouldPersistResourceBlobs = capturedServerConfig?.persistResourceBlobs === true;
       const shouldTransferFiles = capturedServerConfig?.fileTransfers === true;
       const shouldReadResourceBlobs = capturedServerConfig?.readResourceBlobs === true;
-      /** With `onRequest` the model decides per call, through an argument the server never sees. */
-      const keepsOnRequest = keepsFilesOnRequest(capturedServerConfig);
-      const { keep: modelKeepsFile, args: callArguments } = keepsOnRequest
-        ? takeKeepFileArgument(toolArguments)
-        : { keep: false, args: toolArguments };
-      const shouldPersistResourceBlobs =
-        capturedServerConfig?.persistResourceBlobs === true || (keepsOnRequest && modelKeepsFile);
-      /** Saves the server's files to the conversation, reads them for the model, or both. */
+      /** Keeps the server's files in the conversation and reads them for the model, or, with
+       *  `readResourceBlobs` alone, only reads them. */
       let resourceFiles;
       if (shouldPersistResourceBlobs || shouldTransferFiles) {
         resourceFiles = shouldReadResourceBlobs
           ? withResourceText(persistResourceBlobs)
           : persistResourceBlobs;
-      } else if (keepsOnRequest && shouldReadResourceBlobs) {
+      } else if (shouldReadResourceBlobs) {
         resourceFiles = readWithoutKeeping(persistResourceBlobs);
       }
       const persistReq = res?.req;
@@ -1405,7 +1397,7 @@ function createToolInstance({
            *  a redundant server-name prefix calls the ORIGINAL tool. */
           toolName: serverToolName,
           provider,
-          toolArguments: callArguments,
+          toolArguments,
           options: {
             signal: derivedSignal,
           },
@@ -1537,21 +1529,6 @@ function createToolInstance({
         `[MCP][${serverName}][${toolName}] tool call failed${error?.message ? `: ${error?.message}` : '.'}`,
       );
     }
-  };
-
-  /** Identical calls that keep a file, sent at once in one response, reach the server once. */
-  const _call = (toolArguments, config) => {
-    const taken = keepsFilesOnRequest(capturedServerConfig)
-      ? takeKeepFileArgument(toolArguments)
-      : undefined;
-    const key = keptCallKey({
-      keep: taken?.keep,
-      runId: config?.metadata?.run_id,
-      serverName,
-      toolName: serverToolName,
-      args: taken?.args,
-    });
-    return joinKeptCall(key, () => callServer(toolArguments, config));
   };
 
   const toolInstance = createMCPStructuredTool(_call, {

@@ -16,7 +16,6 @@ const {
 const {
   parseText,
   countTokens,
-  READ_ONLY_NOTE,
   getTruncationNote,
   processTextWithTokenLimit,
   extractInspectableFileText,
@@ -241,9 +240,9 @@ function withResourceText(persist) {
 }
 
 /**
- * For a server that keeps files only on request (`persistResourceBlobs: 'onRequest'`), on a
- * call where the model did not ask to keep them: documents are read for the model and not
- * stored. Images are stored, since they have no text and the chat is the only way to use them.
+ * For a server that only reads its files (`readResourceBlobs` without `persistResourceBlobs`):
+ * documents are read for the model and not stored. Images are stored, since they have no text
+ * and the chat is the only way to see them.
  *
  * @param {import('@librechat/api').PersistResourceBlobs} persist
  * @returns {import('@librechat/api').PersistResourceBlobs}
@@ -262,10 +261,6 @@ function readWithoutKeeping(persist) {
         return { readText: await readResourceText({ req: context.req, resource }) };
       }),
     );
-    const lastRead = files.findLastIndex((file) => file?.readText != null);
-    if (lastRead >= 0) {
-      files[lastRead] = { readText: `${files[lastRead].readText}\n${READ_ONLY_NOTE}` };
-    }
     return files.filter(Boolean);
   };
 }

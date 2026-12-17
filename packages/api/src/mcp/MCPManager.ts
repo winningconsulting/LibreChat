@@ -50,13 +50,6 @@ import {
   ScheduledMCPBearerError,
 } from '~/schedules/bearer';
 import {
-  splitStoredFileText,
-  keepsFilesOnRequest,
-  addKeepFileArgumentToTools,
-  STORED_FILES_ARTIFACT_KEY,
-  extractAndValidateResourceBlobs,
-} from './resources';
-import {
   MCPAuthenticationRejectedError,
   isMCPTransportAuthenticationError,
   isMCPInitializationError,
@@ -74,6 +67,11 @@ import {
   fileTransferRequestMeta,
   type TransferFile,
 } from './files';
+import {
+  splitStoredFileText,
+  STORED_FILES_ARTIFACT_KEY,
+  extractAndValidateResourceBlobs,
+} from './resources';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
@@ -880,17 +878,12 @@ export class MCPManager extends UserConnectionManager {
     try {
       const signal = createDeadlineAbortSignal(options?.deadlineMs, options?.signal);
       const capabilityProfile = options?.capabilityProfile ?? STANDARD_MCP_CAPABILITY_PROFILE;
+      const readToolCatalog = (connection: MCPConnection) =>
+        options == null
+          ? MCPServerInspector.getToolCatalog(serverName, connection)
+          : MCPServerInspector.getToolCatalog(serverName, connection, options.deadlineMs, signal);
       const registry = MCPServersRegistry.getInstance();
       const effectiveConfig = serverConfig ?? (await registry.getServerConfig(serverName, userId));
-      const readToolCatalog = (connection: MCPConnection) => {
-        const catalog =
-          options == null
-            ? MCPServerInspector.getToolCatalog(serverName, connection)
-            : MCPServerInspector.getToolCatalog(serverName, connection, options.deadlineMs, signal);
-        return keepsFilesOnRequest(effectiveConfig ?? undefined)
-          ? catalog.then((read) => ({ ...read, tools: addKeepFileArgumentToTools(read.tools) }))
-          : catalog;
-      };
       const useAppConnection =
         capabilityProfile === STANDARD_MCP_CAPABILITY_PROFILE &&
         effectiveConfig != null &&
@@ -2221,10 +2214,10 @@ Please follow these instructions when using tools from the respective MCP server
         }
         this.checkIdleConnections();
         const toolResult = result as t.MCPToolCallResponse;
-        /** With `onRequest` the caller passes a function only for a call that keeps or reads
-         *  the file, so the function's presence decides. */
+        /** With `readResourceBlobs` alone the function only reads the files (images are kept). */
         const shouldPersistBlobs =
-          !!rawConfig.persistResourceBlobs && typeof persistResourceBlobs === 'function';
+          (rawConfig.persistResourceBlobs === true || rawConfig.readResourceBlobs === true) &&
+          typeof persistResourceBlobs === 'function';
         const extractedBlobs = shouldPersistBlobs
           ? extractAndValidateResourceBlobs(toolResult?.content)
           : undefined;

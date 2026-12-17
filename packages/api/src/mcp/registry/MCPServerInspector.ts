@@ -11,7 +11,6 @@ import {
   toCatalogConnectionConfig,
   isUserSourced,
 } from '~/mcp/utils';
-import { addKeepFileArgumentToTools, keepsFilesOnRequest } from '~/mcp/resources/keep';
 import { isMCPDomainAllowed, extractMCPServerDomain } from '~/auth/domain';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from '~/mcp/zod';
 import { isDirectOpenIDBearerRecoveryEnabled } from '~/mcp/openid';
@@ -179,10 +178,9 @@ export class MCPServerInspector {
   }
 
   private async fetchToolFunctions(): Promise<void> {
-    const { tools } = await MCPServerInspector.getToolCatalog(this.serverName, this.connection!);
-    this.config.toolFunctions = keepsFilesOnRequest(this.config)
-      ? addKeepFileArgumentToTools(tools)
-      : tools;
+    this.config.toolFunctions = (
+      await MCPServerInspector.getToolCatalog(this.serverName, this.connection!)
+    ).tools;
   }
 
   /**

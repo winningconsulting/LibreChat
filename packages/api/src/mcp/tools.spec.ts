@@ -2,10 +2,9 @@ import { logger } from '@librechat/data-schemas';
 import { Constants, normalizeServerName } from 'librechat-data-provider';
 import type { LCAvailableTools, ParsedServerConfig } from './types';
 import type { MCPToolCacheDeps, MCPToolInput } from './tools';
-import { createMCPToolCacheService, formatMCPServerTools } from './tools';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { MCP_APPS_CAPABILITY_PROFILE } from './capabilities';
-import { KEEP_FILE_ARGUMENT } from './resources/keep';
+import { createMCPToolCacheService } from './tools';
 
 const requestScopedConfig: ParsedServerConfig = {
   type: 'streamable-http',
@@ -86,30 +85,6 @@ function createSharedCacheDeps(params: {
     isAppServerConfig: jest.fn().mockResolvedValue(app),
   };
 }
-
-describe('formatMCPServerTools', () => {
-  const tools = [
-    {
-      name: 'execute-tool',
-      description: 'Run a tool',
-      inputSchema: { type: 'object', properties: { tool_name: { type: 'string' } } },
-    },
-  ] as MCPToolInput[];
-
-  it('adds the keep-file argument to each tool of a server that keeps files on request', () => {
-    const formatted = formatMCPServerTools('files', tools, { keepFileOnRequest: true });
-    const parameters = formatted[`execute-tool${Constants.mcp_delimiter}files`].function
-      .parameters as { properties: Record<string, unknown> };
-    expect(Object.keys(parameters.properties)).toEqual(['tool_name', KEEP_FILE_ARGUMENT]);
-  });
-
-  it('leaves the tools as the server sent them otherwise', () => {
-    const formatted = formatMCPServerTools('files', tools);
-    const parameters = formatted[`execute-tool${Constants.mcp_delimiter}files`].function
-      .parameters as { properties: Record<string, unknown> };
-    expect(Object.keys(parameters.properties)).toEqual(['tool_name']);
-  });
-});
 
 describe('createMCPToolCacheService', () => {
   describe('configuration-addressed app catalogs', () => {
