@@ -1820,6 +1820,61 @@ describe('User parameter passing tests', () => {
       expect(passed.resourcePersistContext.req).toBe(mockRes.req);
     });
 
+    it('on request: calls the server once for the same file kept twice in one response', async () => {
+      const mockUser = { id: 'on-request-twice', role: 'USER' };
+      const mockRes = { write: jest.fn(), flush: jest.fn(), req: { user: mockUser, config: {} } };
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      const callTool = jest.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return ['ok', { stored_files: [{ file_id: 'f1' }] }];
+      });
+      mockGetMCPManager.mockReturnValue({ callTool });
+      const toolKey = `execute-tool${D}ms365`;
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: {
+          url: 'https://files.example.com/mcp',
+          persistResourceBlobs: 'onRequest',
+          readResourceBlobs: true,
+        },
+        toolKey,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [toolKey]: {
+            function: {
+              name: toolKey,
+              description: 'Run a tool',
+              parameters: {
+                type: 'object',
+                properties: {
+                  tool_name: { type: 'string' },
+                  keep_file_in_conversation: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+      });
+      const invoke = () =>
+        mcpTool.invoke(
+          { tool_name: 'download-bytes', keep_file_in_conversation: true },
+          {
+            configurable: { user: mockUser },
+            metadata: { provider: 'openai', thread_id: 'thread-1', run_id: 'run-twice' },
+            toolCall: {},
+          },
+        );
+
+      await Promise.all([invoke(), invoke()]);
+
+      expect(callTool).toHaveBeenCalledTimes(1);
+    });
+
     it('on request without reading: passes no file function when the model does not keep the file', async () => {
       const mockUser = { id: 'on-request-no-read', role: 'USER' };
       const mockRes = { write: jest.fn(), flush: jest.fn(), req: { user: mockUser, config: {} } };

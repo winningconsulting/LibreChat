@@ -65,6 +65,7 @@ const {
 const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
 const { readTransferFiles } = require('~/server/services/MCP/readTransferFiles');
 const { withResourceText, readWithoutKeeping } = require('~/server/services/MCP/readResourceText');
+const { joinKeptCall, keptCallKey } = require('~/server/services/MCP/joinKeptCalls');
 const {
   Time,
   CacheKeys,
@@ -1297,7 +1298,7 @@ function createToolInstance({
   const normalizedToolKey = `${toolName}${Constants.mcp_delimiter}${normalizeServerName(serverName)}`;
 
   /** @type {(toolArguments: Object | string, config?: GraphRunnableConfig) => Promise<unknown>} */
-  const _call = async (toolArguments, config) => {
+  const callServer = async (toolArguments, config) => {
     const effectiveUser = config?.configurable?.user ?? capturedUser;
     const permissionUser = effectiveUser;
     /** @type {string | undefined} */
@@ -1536,6 +1537,21 @@ function createToolInstance({
         `[MCP][${serverName}][${toolName}] tool call failed${error?.message ? `: ${error?.message}` : '.'}`,
       );
     }
+  };
+
+  /** Identical calls that keep a file, sent at once in one response, reach the server once. */
+  const _call = (toolArguments, config) => {
+    const taken = keepsFilesOnRequest(capturedServerConfig)
+      ? takeKeepFileArgument(toolArguments)
+      : undefined;
+    const key = keptCallKey({
+      keep: taken?.keep,
+      runId: config?.metadata?.run_id,
+      serverName,
+      toolName: serverToolName,
+      args: taken?.args,
+    });
+    return joinKeptCall(key, () => callServer(toolArguments, config));
   };
 
   const toolInstance = createMCPStructuredTool(_call, {
