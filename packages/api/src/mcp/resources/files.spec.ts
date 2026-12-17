@@ -3,7 +3,6 @@ import {
   DEFAULT_MCP_RESOURCE_BLOB_MAX_FILES,
   MCPResourceBlobError,
   extractAndValidateResourceBlobs,
-  looksLikeEmail,
 } from './files';
 
 function pdfBlob(extra = ''): string {
@@ -436,83 +435,36 @@ describe('extractAndValidateResourceBlobs', () => {
   });
 
   describe('e-mail messages', () => {
-    it('accepts a message sent as message/rfc822 and names it .eml', () => {
-      const result = extractAndValidateResourceBlobs([
-        resourcePart({ uri: 'file:///download', mimeType: 'message/rfc822', blob: emailBlob() }),
-      ]);
-      expect(result.resources[0]).toMatchObject({
-        filename: 'download.eml',
-        mimeType: 'message/rfc822',
-      });
-    });
-
-    it('recognizes an attached message sent with a generic type under its subject', () => {
-      const result = extractAndValidateResourceBlobs([
-        resourcePart({
-          uri: `file:///${encodeURIComponent('Re: Relatório v2.1')}`,
-          mimeType: 'application/octet-stream',
-          blob: emailBlob(),
-        }),
-      ]);
-      expect(result.resources[0]).toMatchObject({
-        filename: 'Re: Relatório v2.1.eml',
-        mimeType: 'message/rfc822',
-      });
-    });
-
-    it('recognizes a message labeled text/plain when the name is not a text file', () => {
-      const result = extractAndValidateResourceBlobs([
-        resourcePart({ uri: 'file:///Proposta', mimeType: 'text/plain', blob: emailBlob() }),
-      ]);
-      expect(result.resources[0].mimeType).toBe('message/rfc822');
-    });
-
-    it('keeps a .txt file as text even when its lines look like mail', () => {
-      const result = extractAndValidateResourceBlobs([
-        resourcePart({ uri: 'file:///notas.txt', mimeType: 'text/plain', blob: emailBlob() }),
-      ]);
-      expect(result.resources[0]).toMatchObject({ filename: 'notas.txt', mimeType: 'text/plain' });
-    });
-
-    it('folds the dots of a subject so the name passes the path check', () => {
-      const result = extractAndValidateResourceBlobs([
-        resourcePart({
-          uri: `file:///${encodeURIComponent('Aguardo resposta...')}`,
-          mimeType: 'application/octet-stream',
-          blob: emailBlob(),
-        }),
-      ]);
-      expect(result.resources[0].filename).toBe('Aguardo resposta.eml');
-    });
-
-    it('rejects message/rfc822 whose bytes are not a message', () => {
+    it('rejects a message sent as message/rfc822', () => {
       expect(() =>
         extractAndValidateResourceBlobs([
-          resourcePart({ uri: 'file:///x.eml', mimeType: 'message/rfc822', blob: pdfBlob() }),
+          resourcePart({ uri: 'file:///download', mimeType: 'message/rfc822', blob: emailBlob() }),
         ]),
-      ).toThrow(/not a valid e-mail message/);
+      ).toThrow(MCPResourceBlobError);
     });
 
-    it('still rejects a generic file without a known extension that is not a message', () => {
+    it('rejects a .eml file sent with a generic type', () => {
       expect(() =>
         extractAndValidateResourceBlobs([
           resourcePart({
-            uri: 'file:///download',
+            uri: 'file:///Proposta.eml',
             mimeType: 'application/octet-stream',
-            blob: emailBlob('Subject: only a subject\r\n\r\nbody'),
+            blob: emailBlob(),
           }),
         ]),
       ).toThrow(MCPResourceBlobError);
     });
 
-    it('tells a message from other text by its header block', () => {
-      expect(looksLikeEmail(Buffer.from(EMAIL))).toBe(true);
-      expect(looksLikeEmail(Buffer.from('From: a@b.pt\r\n\r\nno other header'))).toBe(false);
-      expect(looksLikeEmail(Buffer.from('Hello\r\nFrom: a@b.pt\r\nDate: x\r\n\r\n'))).toBe(false);
-      expect(looksLikeEmail(Buffer.from(' From: a@b.pt\r\nDate: x\r\n\r\n'))).toBe(false);
-      expect(looksLikeEmail(Buffer.from('From: a@b.pt\r\nDate: x'))).toBe(false);
-      expect(looksLikeEmail(Buffer.concat([Buffer.from(EMAIL), Buffer.from([0])]))).toBe(true);
-      expect(looksLikeEmail(Buffer.from([0x46, 0x72, 0x00]))).toBe(false);
+    it('rejects an attached message sent with a generic type under its subject', () => {
+      expect(() =>
+        extractAndValidateResourceBlobs([
+          resourcePart({
+            uri: `file:///${encodeURIComponent('Aguardo resposta')}`,
+            mimeType: 'application/octet-stream',
+            blob: emailBlob(),
+          }),
+        ]),
+      ).toThrow(MCPResourceBlobError);
     });
   });
 });

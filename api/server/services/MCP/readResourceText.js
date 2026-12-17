@@ -26,7 +26,6 @@ const {
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { loadAuthValues } = require('~/server/services/Tools/credentials');
 const { checkCapability } = require('~/server/services/Config');
-const { readEmailText } = require('./readEmailText');
 
 /**
  * Pulls the text out of a file with the readers a person's upload goes through: the configured
@@ -172,30 +171,8 @@ async function readFileText({ req, workDir, name, filename, mimeType, buffer, fi
 }
 
 /**
- * The text of an e-mail message: its headers and body, and each attachment read like a
- * connector file, each in a file of its own in the work folder.
- */
-function readEmailFile({ req, workDir, buffer }) {
-  let count = 0;
-  return readEmailText(buffer, {
-    readAttachment: ({ filename, mimeType, content }) => {
-      count += 1;
-      return readFileText({
-        req,
-        workDir,
-        name: `attachment-${count}`,
-        filename,
-        mimeType,
-        buffer: content,
-      });
-    },
-  });
-}
-
-/**
  * Reads the text of a file a connector returned, the way an upload is read, and frames it for
- * the model. An e-mail message is read with its attachments (see `readEmailText`). Images are
- * shown in the chat and get no text. Never throws: a file that cannot be
+ * the model. Images are shown in the chat and get no text. Never throws: a file that cannot be
  * read gets a line that says so, which the model can pass on to the person.
  *
  * @param {object} params
@@ -212,18 +189,15 @@ async function readResourceText({ req, resource, storedFile }) {
   let workDir;
   try {
     workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-file-'));
-    const text =
-      resource.mimeType === 'message/rfc822'
-        ? await readEmailFile({ req, workDir, buffer: resource.buffer })
-        : await readFileText({
-            req,
-            workDir,
-            name: 'file',
-            filename,
-            mimeType: resource.mimeType,
-            buffer: resource.buffer,
-            file_id: storedFile?.file_id ?? crypto.randomUUID(),
-          });
+    const text = await readFileText({
+      req,
+      workDir,
+      name: 'file',
+      filename,
+      mimeType: resource.mimeType,
+      buffer: resource.buffer,
+      file_id: storedFile?.file_id ?? crypto.randomUUID(),
+    });
     if (!text?.trim()) {
       return `Attached document "${filename}": no text was found in it.`;
     }

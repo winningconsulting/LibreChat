@@ -16,7 +16,6 @@ export const MCP_RESOURCE_MIME_EXTENSIONS: {
   readonly 'text/plain': '.txt';
   readonly 'text/markdown': '.md';
   readonly 'application/json': '.json';
-  readonly 'message/rfc822': '.eml';
   readonly 'image/png': '.png';
   readonly 'image/jpeg': '.jpg';
   readonly 'image/webp': '.webp';
@@ -32,7 +31,6 @@ export const MCP_RESOURCE_MIME_EXTENSIONS: {
   'text/plain': '.txt',
   'text/markdown': '.md',
   'application/json': '.json',
-  'message/rfc822': '.eml',
   'image/png': '.png',
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
@@ -60,60 +58,6 @@ const GENERIC_MIME_TYPES: ReadonlySet<string> = new Set([
   'application/x-download',
   'application/download',
 ]);
-
-/** Names a text file usually carries; such a file stays text even when its lines look like mail. */
-const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['.txt', '.md', '.csv', '.json']);
-
-/** Bytes looked at to tell whether a file is an e-mail message. */
-const EMAIL_SNIFF_BYTES = 16 * 1024;
-
-/** A header field name (RFC 5322): printable ASCII without the colon. */
-const EMAIL_HEADER_LINE = /^[\x21-\x39\x3b-\x7e]+:/;
-
-/** Headers at least one of which, besides From, an e-mail message carries. */
-const EMAIL_HEADERS: ReadonlySet<string> = new Set([
-  'date',
-  'subject',
-  'to',
-  'mime-version',
-  'message-id',
-]);
-
-/**
- * Whether the bytes are an e-mail message (RFC 5322): a header block of well-formed fields, with a
- * From field and another field every message has, before the first blank line. Outlook hands an
- * attached message over this way, often under a generic type and with the subject for a name.
- */
-export function looksLikeEmail(buffer: Buffer): boolean {
-  const head = buffer.subarray(0, EMAIL_SNIFF_BYTES).toString('latin1');
-  const blank = head.search(/\r?\n\r?\n/);
-  if ((blank === -1 ? head : head.slice(0, blank)).includes('\0')) {
-    return false;
-  }
-  const lines = head.split(/\r?\n/);
-  const names = new Set<string>();
-  let ended = false;
-  for (const [index, line] of lines.entries()) {
-    if (line === '') {
-      ended = index > 0;
-      break;
-    }
-    if (/^[ \t]/.test(line)) {
-      if (index === 0) {
-        return false;
-      }
-      continue;
-    }
-    if (!EMAIL_HEADER_LINE.test(line)) {
-      return false;
-    }
-    names.add(line.slice(0, line.indexOf(':')).toLowerCase());
-  }
-  if (!ended && buffer.length <= EMAIL_SNIFF_BYTES) {
-    return false;
-  }
-  return names.has('from') && [...names].some((name) => EMAIL_HEADERS.has(name));
-}
 
 /** Image blobs are kept as images in the conversation (with a preview), not as files to download. */
 export function isImageResourceMimeType(mimeType: string): boolean {
@@ -233,36 +177,6 @@ function mimeTypeForExtension(ext: string): AllowedMCPResourceMimeType | undefin
 }
 
 /**
- * Settles an e-mail message's type and name when the bytes are one and the label does not say
- * otherwise: `message/rfc822`, a generic type, or `text/plain` on a file not named as text. The
- * name an attached message carries is its subject, so `.eml` is added unless it is there already,
- * and runs of dots (common in subjects) are folded so the name passes the path check.
- */
-function resolveEmail(
-  mimeType: string,
-  filename: string,
-  buffer: Buffer,
-): { mimeType: 'message/rfc822'; filename: string } | undefined {
-  const ext = path.extname(filename).toLowerCase();
-  const labelAllows =
-    mimeType === 'message/rfc822' ||
-    GENERIC_MIME_TYPES.has(mimeType) ||
-    (mimeType === 'text/plain' && !TEXT_EXTENSIONS.has(ext));
-  if (!labelAllows || !looksLikeEmail(buffer)) {
-    return undefined;
-  }
-  const folded =
-    filename
-      .replace(/\.{2,}/g, '.')
-      .replace(/^\.+|\.+$/g, '')
-      .trim() || 'message';
-  return {
-    mimeType: 'message/rfc822',
-    filename: path.extname(folded).toLowerCase() === '.eml' ? folded : `${folded}.eml`,
-  };
-}
-
-/**
  * Settles the file's type and name. The type must be allowed and match the name's extension.
  * A file without an extension gets the one of its type; a file sent with a generic type such as
  * `application/octet-stream` takes the type its extension names. The signature check that
@@ -340,13 +254,6 @@ function assertFileSignature(buffer: Buffer, mimeType: AllowedMCPResourceMimeTyp
     return;
   }
 
-  if (mimeType === 'message/rfc822') {
-    if (!looksLikeEmail(buffer)) {
-      throw new MCPResourceBlobError('MCP resource blob is not a valid e-mail message');
-    }
-    return;
-  }
-
   if (TEXT_RESOURCE_MIME_TYPES.has(mimeType)) {
     if (buffer.subarray(0, 8192).includes(0)) {
       throw new MCPResourceBlobError('MCP resource blob is not a text file');
@@ -419,9 +326,8 @@ function validateResourceBlob(item: EmbeddedResource): ValidatedResourceBlob {
     );
   }
 
-  const email = resolveEmail(mimeTypeRaw, uriFilename, buffer);
-  assertSafeFilename(email?.filename ?? uriFilename);
-  const { mimeType, filename } = email ?? resolveMimeAndFilename(mimeTypeRaw, uriFilename);
+  assertSafeFilename(uriFilename);
+  const { mimeType, filename } = resolveMimeAndFilename(mimeTypeRaw, uriFilename);
 
   assertFileSignature(buffer, mimeType);
 

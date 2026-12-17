@@ -1,4 +1,3 @@
-const path = require('path');
 const fs = require('fs');
 
 const mockHandleFileUpload = jest.fn();
@@ -160,54 +159,6 @@ describe('readResourceText', () => {
       storedFile: { file_id: 'f', filename: 'a"b\nc.pdf' },
     });
     expect(text).toContain('# "a b c.pdf"');
-  });
-
-  it('reads an e-mail message with its attachments, each through the upload readers', async () => {
-    const seen = [];
-    mockHandleFileUpload.mockImplementation(async ({ file }) => {
-      seen.push({ name: file.originalname, type: file.mimetype, path: file.path });
-      expect(fs.readFileSync(file.path).toString()).toBe('%PDF-1.4');
-      return { text: 'Texto da proposta' };
-    });
-    const raw = [
-      'From: Sender <sender@example.com>',
-      'To: recipient@example.com',
-      'Subject: Proposta',
-      'Date: Mon, 14 Dec 2026 15:10:00 +0000',
-      'MIME-Version: 1.0',
-      'Content-Type: multipart/mixed; boundary="b"',
-      '',
-      '--b',
-      'Content-Type: text/plain; charset=utf-8',
-      '',
-      'Segue a proposta.',
-      '--b',
-      'Content-Type: application/pdf; name="Proposta.pdf"',
-      'Content-Disposition: attachment; filename="Proposta.pdf"',
-      'Content-Transfer-Encoding: base64',
-      '',
-      Buffer.from('%PDF-1.4').toString('base64'),
-      '--b--',
-    ].join('\r\n');
-
-    const text = await readResourceText({
-      req: req(),
-      resource: {
-        filename: 'Proposta.eml',
-        mimeType: 'message/rfc822',
-        buffer: Buffer.from(raw),
-        uri: 'file:///Proposta.eml',
-      },
-      storedFile: { file_id: 'mail-1', filename: 'Proposta.eml' },
-    });
-
-    expect(text).toContain('# "Proposta.eml"\nFrom: Sender <sender@example.com>');
-    expect(text).toContain('Segue a proposta.');
-    expect(text).toContain('--- Attachment "Proposta.pdf" ---\nTexto da proposta');
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ name: 'Proposta.pdf', type: 'application/pdf' });
-    expect(path.basename(seen[0].path)).toBe('attachment-1.pdf');
-    expect(fs.existsSync(seen[0].path)).toBe(false);
   });
 });
 
