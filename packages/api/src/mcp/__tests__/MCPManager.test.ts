@@ -935,6 +935,114 @@ describe('MCPManager', () => {
     });
   });
 
+  describe('callTool - text read from stored files', () => {
+    const mockUser = { id: 'file-text-user' } as IUser;
+    const mockFlowManager = {} as Parameters<MCPManager['callTool']>[0]['flowManager'];
+    const serverConfig = {
+      type: 'sse',
+      url: 'https://api.example.com',
+      persistResourceBlobs: true,
+      readResourceBlobs: true,
+    } as t.SSEOptions;
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+
+    function createConnection(): MCPConnection {
+      return {
+        capabilityProfile: STANDARD_MCP_CAPABILITY_PROFILE,
+        isConnected: jest.fn().mockResolvedValue(true),
+        setRequestHeaders: jest.fn(),
+        timeout: 30000,
+        client: {
+          request: jest.fn().mockResolvedValue({
+            content: [
+              { type: 'text', text: '{"name":"report.pdf","contentType":"application/pdf"}' },
+              {
+                type: 'resource',
+                resource: {
+                  uri: 'file:///report.pdf',
+                  mimeType: 'application/pdf',
+                  blob: pdf.toString('base64'),
+                },
+              },
+            ],
+            isError: false,
+          }),
+        },
+      } as unknown as MCPConnection;
+    }
+
+    beforeEach(() => {
+      (graphUtils.preProcessGraphTokens as jest.Mock).mockImplementation(
+        async (options) => options,
+      );
+    });
+
+    it('gives the model the read text and keeps it off the stored files', async () => {
+      const manager = new MCPManager();
+      jest.spyOn(manager, 'getConnection').mockResolvedValue(createConnection());
+      const persistResourceBlobs = jest.fn(async (resources: { filename: string }[]) =>
+        resources.map((resource, index) => ({
+          file_id: `stored-${index}`,
+          filename: resource.filename,
+          filepath: `/uploads/${resource.filename}`,
+          type: 'application/pdf',
+          bytes: pdf.length,
+          embedded: false,
+          object: 'file' as const,
+          user: mockUser.id,
+          readText: 'Attached document(s):\n```md\n# "report.pdf"\nQuarterly figures\n```',
+        })),
+      );
+
+      const [text, artifacts] = (await manager.callTool({
+        user: mockUser,
+        serverName,
+        serverConfig,
+        toolName: 'get-mail-attachment-content',
+        provider: 'openai',
+        flowManager: mockFlowManager,
+        persistResourceBlobs: persistResourceBlobs as never,
+        resourcePersistContext: {
+          req: { user: { id: mockUser.id }, config: {} },
+        } as never,
+      })) as [string, Record<string, unknown>];
+
+      expect(persistResourceBlobs).toHaveBeenCalledTimes(1);
+      expect(text).toContain('Attached file: "report.pdf" (application/pdf), id stored-0');
+      expect(text).toContain('Quarterly figures');
+      const storedFiles = artifacts.stored_files as Record<string, unknown>[];
+      expect(storedFiles).toHaveLength(1);
+      expect(storedFiles[0].file_id).toBe('stored-0');
+      expect(storedFiles[0]).not.toHaveProperty('readText');
+    });
+
+    it('gives the model the text of a file that was only read, with nothing stored', async () => {
+      const manager = new MCPManager();
+      jest.spyOn(manager, 'getConnection').mockResolvedValue(createConnection());
+      const readOnly = jest.fn(async (resources: { filename: string }[]) =>
+        resources.map(() => ({ readText: 'Attached document(s): Quarterly figures' })),
+      );
+
+      const [text, artifacts] = (await manager.callTool({
+        user: mockUser,
+        serverName,
+        serverConfig: { ...serverConfig, persistResourceBlobs: undefined } as t.SSEOptions,
+        toolName: 'get-mail-attachment-content',
+        provider: 'openai',
+        flowManager: mockFlowManager,
+        persistResourceBlobs: readOnly as never,
+        resourcePersistContext: {
+          req: { user: { id: mockUser.id }, config: {} },
+        } as never,
+      })) as [string, Record<string, unknown> | undefined];
+
+      expect(readOnly).toHaveBeenCalledTimes(1);
+      expect(text).toContain('Quarterly figures');
+      expect(text).not.toContain('Attached file:');
+      expect((artifacts?.stored_files as unknown[] | undefined) ?? []).toHaveLength(0);
+    });
+  });
+
   describe('callTool - scheduled authority boundary', () => {
     async function setupScheduled(stage: 'invoke' | 'resume' = 'invoke') {
       const fixture = await executionFixture(stage);

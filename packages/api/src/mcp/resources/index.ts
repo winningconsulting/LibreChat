@@ -16,3 +16,5 @@ export type { PersistResourceBlobs, ResourceBlobPersistContext } from './persist
 
 export { collectStoredFileAttachments, enqueueStoredFileAttachments } from './attachments';
 export type { StoredFileAttachment } from './attachments';
+
+export { splitStoredFileText } from './text';

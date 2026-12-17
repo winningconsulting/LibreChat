@@ -8,6 +8,14 @@ export const MCP_RESOURCE_MIME_EXTENSIONS: {
   readonly 'application/pdf': '.pdf';
   readonly 'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx';
   readonly 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx';
+  readonly 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx';
+  readonly 'application/vnd.ms-excel': '.xls';
+  readonly 'application/vnd.oasis.opendocument.text': '.odt';
+  readonly 'application/vnd.oasis.opendocument.spreadsheet': '.ods';
+  readonly 'text/csv': '.csv';
+  readonly 'text/plain': '.txt';
+  readonly 'text/markdown': '.md';
+  readonly 'application/json': '.json';
   readonly 'image/png': '.png';
   readonly 'image/jpeg': '.jpg';
   readonly 'image/webp': '.webp';
@@ -15,10 +23,41 @@ export const MCP_RESOURCE_MIME_EXTENSIONS: {
   'application/pdf': '.pdf',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.oasis.opendocument.text': '.odt',
+  'application/vnd.oasis.opendocument.spreadsheet': '.ods',
+  'text/csv': '.csv',
+  'text/plain': '.txt',
+  'text/markdown': '.md',
+  'application/json': '.json',
   'image/png': '.png',
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
 };
+
+/** Other names a file of an allowed type commonly carries. */
+const MCP_RESOURCE_EXTENSION_ALIASES: Readonly<Record<string, string>> = {
+  '.jpeg': '.jpg',
+  '.text': '.txt',
+  '.log': '.txt',
+  '.markdown': '.md',
+};
+
+const TEXT_RESOURCE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'text/csv',
+  'text/plain',
+  'text/markdown',
+  'application/json',
+]);
+
+/** A label that says nothing about the content, so the file name decides the type. */
+const GENERIC_MIME_TYPES: ReadonlySet<string> = new Set([
+  'application/octet-stream',
+  'binary/octet-stream',
+  'application/x-download',
+  'application/download',
+]);
 
 /** Image blobs are kept as images in the conversation (with a preview), not as files to download. */
 export function isImageResourceMimeType(mimeType: string): boolean {
@@ -127,23 +166,54 @@ function assertSafeFilename(filename: string): void {
   }
 }
 
-function assertMimeAndExtension(mimeType: string, filename: string): AllowedMCPResourceMimeType {
-  if (!(mimeType in MCP_RESOURCE_MIME_EXTENSIONS)) {
+function isAllowedMimeType(mimeType: string): mimeType is AllowedMCPResourceMimeType {
+  return Object.prototype.hasOwnProperty.call(MCP_RESOURCE_MIME_EXTENSIONS, mimeType);
+}
+
+function mimeTypeForExtension(ext: string): AllowedMCPResourceMimeType | undefined {
+  return (Object.keys(MCP_RESOURCE_MIME_EXTENSIONS) as AllowedMCPResourceMimeType[]).find(
+    (mimeType) => MCP_RESOURCE_MIME_EXTENSIONS[mimeType] === ext,
+  );
+}
+
+/**
+ * Settles the file's type and name. The type must be allowed and match the name's extension.
+ * A file without an extension gets the one of its type; a file sent with a generic type such as
+ * `application/octet-stream` takes the type its extension names. The signature check that
+ * follows still decides whether the bytes are what the type says.
+ */
+function resolveMimeAndFilename(
+  mimeType: string,
+  filename: string,
+): { mimeType: AllowedMCPResourceMimeType; filename: string } {
+  const rawExt = path.extname(filename).toLowerCase();
+  const ext = MCP_RESOURCE_EXTENSION_ALIASES[rawExt] ?? rawExt;
+
+  if (GENERIC_MIME_TYPES.has(mimeType)) {
+    const fromExtension = ext ? mimeTypeForExtension(ext) : undefined;
+    if (!fromExtension) {
+      throw new MCPResourceBlobError(
+        `MCP resource blob type cannot be told from "${mimeType}" and extension "${rawExt}"`,
+      );
+    }
+    return { mimeType: fromExtension, filename };
+  }
+
+  if (!isAllowedMimeType(mimeType)) {
     throw new MCPResourceBlobError(`MCP resource blob MIME type is not allowed: ${mimeType}`);
   }
 
-  const allowed = mimeType as AllowedMCPResourceMimeType;
-  const expectedExt = MCP_RESOURCE_MIME_EXTENSIONS[allowed];
-  const actualExt = path.extname(filename).toLowerCase();
-  /** A JPEG may also be named `.jpeg`. */
-  const normalizedExt = actualExt === '.jpeg' ? '.jpg' : actualExt;
-  if (normalizedExt !== expectedExt) {
+  const expectedExt = MCP_RESOURCE_MIME_EXTENSIONS[mimeType];
+  if (!rawExt) {
+    return { mimeType, filename: `${filename}${expectedExt}` };
+  }
+  if (ext !== expectedExt) {
     throw new MCPResourceBlobError(
-      `MCP resource blob extension "${actualExt}" does not match MIME type "${mimeType}"`,
+      `MCP resource blob extension "${rawExt}" does not match MIME type "${mimeType}"`,
     );
   }
 
-  return allowed;
+  return { mimeType, filename };
 }
 
 function startsWith(buffer: Buffer, bytes: number[], offset = 0): boolean {
@@ -184,6 +254,20 @@ function assertFileSignature(buffer: Buffer, mimeType: AllowedMCPResourceMimeTyp
     return;
   }
 
+  if (TEXT_RESOURCE_MIME_TYPES.has(mimeType)) {
+    if (buffer.subarray(0, 8192).includes(0)) {
+      throw new MCPResourceBlobError('MCP resource blob is not a text file');
+    }
+    return;
+  }
+
+  if (mimeType === 'application/vnd.ms-excel') {
+    if (!startsWith(buffer, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+      throw new MCPResourceBlobError('MCP resource blob is not a valid Excel 97-2003 workbook');
+    }
+    return;
+  }
+
   const isZip =
     buffer.length >= 4 &&
     buffer[0] === 0x50 &&
@@ -192,7 +276,7 @@ function assertFileSignature(buffer: Buffer, mimeType: AllowedMCPResourceMimeTyp
     (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08);
 
   if (!isZip) {
-    throw new MCPResourceBlobError('MCP resource blob is not a valid Office Open XML file');
+    throw new MCPResourceBlobError('MCP resource blob is not a valid Office or OpenDocument file');
   }
 }
 
@@ -215,9 +299,7 @@ function validateResourceBlob(item: EmbeddedResource): ValidatedResourceBlob {
     throw new MCPResourceBlobError('MCP resource blob is missing a MIME type');
   }
 
-  const filename = filenameFromUri(resource.uri);
-  assertSafeFilename(filename);
-  const mimeType = assertMimeAndExtension(mimeTypeRaw, filename);
+  const uriFilename = filenameFromUri(resource.uri);
 
   const maxBytes = getMCPResourceBlobMaxBytes();
   const estimatedBytes = estimateBase64Bytes(resource.blob);
@@ -243,6 +325,9 @@ function validateResourceBlob(item: EmbeddedResource): ValidatedResourceBlob {
       `MCP resource blob exceeds maximum size of ${maxBytes} bytes: ${buffer.length} bytes`,
     );
   }
+
+  assertSafeFilename(uriFilename);
+  const { mimeType, filename } = resolveMimeAndFilename(mimeTypeRaw, uriFilename);
 
   assertFileSignature(buffer, mimeType);
 

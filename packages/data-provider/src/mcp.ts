@@ -295,6 +295,14 @@ const BaseOptionsSchema = z.object({
    */
   persistResourceBlobs: z.boolean().optional(),
   /**
+   * When true, the text of each file this server returns (a resource blob or a
+   * transferred file) is read the way an upload is read and added to the tool
+   * result, so the model reads the file and not only its name. Without
+   * `persistResourceBlobs` the files are only read, not kept; images are kept,
+   * since the chat is where they are seen. Default: false. Operator config only.
+   */
+  readResourceBlobs: z.boolean().optional(),
+  /**
    * When true, this server may receive and return files through the
    * `io.modelcontextprotocol/files` extension. Bytes stay out of the tool
    * arguments and the tool result. Default: false. Operator config only.
@@ -596,6 +604,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     chatMenu: true,
     serverInstructions: true,
     persistResourceBlobs: true,
+    readResourceBlobs: true,
     fileTransfers: true,
     requiresOAuth: true,
     oauthPrompt: true,

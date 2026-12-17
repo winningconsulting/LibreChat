@@ -62,6 +62,7 @@ const {
 } = require('@librechat/api');
 const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
 const { readTransferFiles } = require('~/server/services/MCP/readTransferFiles');
+const { withResourceText, readWithoutKeeping } = require('~/server/services/MCP/readResourceText');
 const {
   Time,
   CacheKeys,
@@ -1363,6 +1364,17 @@ function createToolInstance({
       const requestBody = config?.configurable?.requestBody ?? capturedRequestBody;
       const shouldPersistResourceBlobs = capturedServerConfig?.persistResourceBlobs === true;
       const shouldTransferFiles = capturedServerConfig?.fileTransfers === true;
+      const shouldReadResourceBlobs = capturedServerConfig?.readResourceBlobs === true;
+      /** Keeps the server's files in the conversation and reads them for the model, or, with
+       *  `readResourceBlobs` alone, only reads them. */
+      let resourceFiles;
+      if (shouldPersistResourceBlobs || shouldTransferFiles) {
+        resourceFiles = shouldReadResourceBlobs
+          ? withResourceText(persistResourceBlobs)
+          : persistResourceBlobs;
+      } else if (shouldReadResourceBlobs) {
+        resourceFiles = readWithoutKeeping(persistResourceBlobs);
+      }
       const persistReq = res?.req;
       /**
        * The upstream-token closure is built at the request boundary (where
@@ -1421,9 +1433,9 @@ function createToolInstance({
           upstreamTokenProviderResolver: capturedUpstreamTokenProviderResolver,
           oboIdentityContext: capturedOboIdentityContext,
           mcpApps: capturedMCPApps,
-          ...(shouldPersistResourceBlobs || shouldTransferFiles
+          ...(resourceFiles
             ? {
-                persistResourceBlobs,
+                persistResourceBlobs: resourceFiles,
                 resourcePersistContext: persistReq
                   ? {
                       req: persistReq,

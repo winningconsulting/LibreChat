@@ -176,6 +176,11 @@ export type StoredResourceFile = Pick<
   height?: number;
   filterSource?: FileSources;
   expiresAt?: string | Date;
+  /**
+   * The file's text, framed for the model, when the server reads its files
+   * (`readResourceBlobs`). It goes into the tool result and never reaches the chat.
+   */
+  readText?: string;
 };
 
 export type Artifacts =
