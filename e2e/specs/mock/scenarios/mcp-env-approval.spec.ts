@@ -53,6 +53,8 @@ async function selectAgent(page: Page, name: string): Promise<void> {
 
 async function approveRemembered(page: Page, notice: RegExp, tag: string): Promise<void> {
   expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${tag}`)).ok()).toBe(true);
+  /** The review starts collapsed; its composer chip opens it. */
+  await page.getByTestId('pending-tool-approval-button').click();
   const panel = page.locator('#pending-tool-approval-panel');
   await expect(panel).toBeVisible();
   await expect(panel.getByText(notice).first()).toBeVisible();

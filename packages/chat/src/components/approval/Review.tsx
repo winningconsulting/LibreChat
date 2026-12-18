@@ -83,10 +83,10 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
   const { submitToolApproval } = useResumeSubmit();
   const actionId = pendingAction?.actionId;
 
+  /** Each new approval starts with this panel closed, so the person decides from the card in
+   *  the conversation; the composer chip still opens the panel with the full arguments. */
   useEffect(() => {
-    if (actionId != null) {
-      setOpen(true);
-    }
+    setOpen(false);
   }, [actionId, setOpen]);
 
   useComposerOverlay(conversationId, open && pendingAction != null);
