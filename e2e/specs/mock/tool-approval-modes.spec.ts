@@ -155,6 +155,8 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
     await form.getByRole('button', { name: 'Select Agent' }).click();
     const first = `first-${Date.now()}`;
     expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${first}`)).ok()).toBe(true);
+    /** The review starts collapsed; its composer chip opens it. */
+    await page.getByTestId('pending-tool-approval-button').click();
     const panel = page.locator('#pending-tool-approval-panel');
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/Approving remembers this tool/).first()).toBeVisible();

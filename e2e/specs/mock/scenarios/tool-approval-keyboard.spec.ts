@@ -5,7 +5,7 @@ import {
   uniqueLabel,
   isResumeRequest,
   APPROVAL_PROMPT_MARKER,
-  composerApprovalPanel,
+  openComposerApproval,
   clearApprovalInvocations,
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
@@ -27,9 +27,7 @@ async function openApproval(page: Page, label: string) {
   const response = await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
   expect(response.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
-  const panel = composerApprovalPanel(page);
-  await expect(panel).toBeVisible({ timeout: 30000 });
-  return panel;
+  return openComposerApproval(page);
 }
 
 function recordResumes(page: Page) {

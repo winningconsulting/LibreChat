@@ -256,9 +256,13 @@ test.describe('ephemeral retention', () => {
 
       await setRetentionMode(request, token, userId);
       await page.reload();
-      const panel = page.locator('#pending-tool-approval-panel');
-      await expect(panel).toBeVisible({ timeout: 30000 });
-      await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
+      /** The composer review starts collapsed, so the timeline card is the surface in use. */
+      await expect(page.getByTestId('pending-tool-approval-button')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+        { timeout: 30000 },
+      );
+      await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
       const card = messagesView(page).getByTestId('tool-approval').first();
       await card.getByRole('button', { name: 'Approve', exact: true }).click();
       await card.getByRole('button', { name: 'Submit', exact: true }).click();

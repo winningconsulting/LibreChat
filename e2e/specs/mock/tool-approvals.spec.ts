@@ -12,7 +12,7 @@ import {
   approvalCard,
   approvalCards,
   isResumeRequest,
-  collapseComposerApproval,
+  expectComposerApprovalCollapsed,
   clearApprovalInvocations,
   startApproval,
   submitAndCapture,
@@ -317,7 +317,7 @@ test.describe('tool approvals', () => {
       // decisions, not just the simpler one-call resume path.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      await collapseComposerApproval(page);
+      await expectComposerApprovalCollapsed(page);
       await expect(approvalCards(page)).toHaveCount(2);
 
       const firstCard = approvalCard(page, firstCallId);
@@ -433,7 +433,7 @@ test.describe('tool approvals', () => {
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      await collapseComposerApproval(page);
+      await expectComposerApprovalCollapsed(page);
       const rehydratedCard = approvalCard(page, toolCallId);
       await expect(rehydratedCard).toBeVisible({ timeout: 30000 });
       await expect(rehydratedCard).toContainText(APPROVAL_REASON);
@@ -441,7 +441,7 @@ test.describe('tool approvals', () => {
       await page.goto(NEW_CHAT_PATH, { waitUntil: 'domcontentloaded' });
       await expect(approvalCards(page)).toHaveCount(0);
       await page.goto(conversationPath, { waitUntil: 'domcontentloaded' });
-      await collapseComposerApproval(page);
+      await expectComposerApprovalCollapsed(page);
       const navigatedCard = approvalCard(page, toolCallId);
       await expect(navigatedCard).toBeVisible({ timeout: 30000 });
       await expect(navigatedCard).toContainText(APPROVAL_REASON);
@@ -496,7 +496,7 @@ test.describe('tool approvals', () => {
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect.poll(() => new URL(page.url()).pathname).toBe(conversationPath);
-      await collapseComposerApproval(page);
+      await expectComposerApprovalCollapsed(page);
       const card = approvalCard(page, toolCallId);
       await expect(card).toBeVisible({ timeout: 30000 });
       expect(strippedEpochs).toBeGreaterThan(0);

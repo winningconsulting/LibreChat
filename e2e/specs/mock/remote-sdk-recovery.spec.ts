@@ -12,7 +12,7 @@ import {
   sendMessage,
 } from './helpers';
 import { cleanupAgent, openAgentBuilder, uniqueAgentName } from './agents.helpers';
-import { approvalCards, collapseComposerApproval } from './approvals.helpers';
+import { approvalCards, expectComposerApprovalCollapsed } from './approvals.helpers';
 
 let worker: ChildProcess;
 const sockets = new Set<Socket>();
@@ -123,7 +123,7 @@ test('recovers a separate custom graph during approval continuation and persists
     await page.reload();
     const card = approvalCards(page).first();
     await expect(card).toBeVisible({ timeout: 30_000 });
-    await collapseComposerApproval(page);
+    await expectComposerApprovalCollapsed(page);
     await card.getByRole('button', { name: 'Approve', exact: true }).click();
     const resumedAt = performance.now();
     await card.getByRole('button', { name: 'Submit', exact: true }).click();

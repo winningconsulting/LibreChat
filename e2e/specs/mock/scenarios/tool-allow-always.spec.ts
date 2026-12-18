@@ -8,7 +8,7 @@ import {
   APPROVAL_PROMPT_MARKER,
   uniqueLabel,
   isResumeRequest,
-  composerApprovalPanel,
+  openComposerApproval,
   clearApprovalInvocations,
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
@@ -182,8 +182,7 @@ test.describe('remembered tool approvals', () => {
       await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-      const panel = composerApprovalPanel(page);
-      await expect(panel).toBeVisible({ timeout: 30000 });
+      const panel = await openComposerApproval(page);
       await expect(panel).toContainText(APPROVAL_REASON);
       await expect(panel.getByRole('button', { name: 'Approve' })).toBeVisible();
       await expect(panel.getByRole('button', { name: 'Always allow' })).toHaveCount(0);

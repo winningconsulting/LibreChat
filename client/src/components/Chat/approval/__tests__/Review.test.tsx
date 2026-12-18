@@ -10,7 +10,7 @@ import type { Agents } from 'librechat-data-provider';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
-import { PendingToolApprovalPanel } from '../Review';
+import { PendingToolApprovalButton, PendingToolApprovalPanel } from '../Review';
 
 const mockApprovalMutate = jest.fn();
 
@@ -126,6 +126,7 @@ describe('app composer review panel', () => {
             <ChatContext.Provider value={chatContextValue}>
               <ApprovalProvider pendingAction={pendingAction}>
                 <PendingToolApprovalPanel conversationId="conversation-1" />
+                <PendingToolApprovalButton conversationId="conversation-1" />
               </ApprovalProvider>
             </ChatContext.Provider>
           </ChatSettingsContext.Provider>
@@ -133,6 +134,10 @@ describe('app composer review panel', () => {
       </RecoilRoot>,
     );
 
+    const toggle = await screen.findByTestId('pending-tool-approval-button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Review 2 actions' })).not.toBeInTheDocument();
+    fireEvent.click(toggle);
     await screen.findByRole('region', { name: 'Review 2 actions' });
     const approvals = screen.getAllByRole('button', { name: 'Approve' });
     fireEvent.click(approvals[0]);
