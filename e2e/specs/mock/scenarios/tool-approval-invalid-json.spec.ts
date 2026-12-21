@@ -83,13 +83,11 @@ test('an invalid edit is announced and drawn destructive @scenario:tool-approval
     const card = messagesView(page).getByTestId('tool-approval').first();
     await expect(card).toBeVisible({ timeout: 30000 });
 
-    /** The composer review starts collapsed, so the timeline card is the surface in use. */
-    await expect(page.getByTestId('pending-tool-approval-button')).toHaveAttribute(
-      'aria-expanded',
-      'false',
-      { timeout: 30000 },
-    );
-    await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
+    /** The composer review opens over the timeline card, so collapse it as the approval specs do. */
+    const panel = page.locator('#pending-tool-approval-panel');
+    await expect(panel).toBeVisible({ timeout: 30000 });
+    await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
+    await expect(panel).toHaveCount(0);
 
     await card.getByRole('button', { name: 'Edit' }).click();
     const editor = card.getByRole('textbox', { name: 'Edit' });

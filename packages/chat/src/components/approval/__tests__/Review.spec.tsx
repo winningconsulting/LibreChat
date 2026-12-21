@@ -116,7 +116,7 @@ const pendingAction: Agents.PendingAction = {
 };
 
 describe('PendingToolApproval', () => {
-  test('starts collapsed, opens from the composer toggle and can be collapsed again', async () => {
+  test('reviews the authoritative batch beside the composer and can be collapsed', async () => {
     const jotaiStore = createStore();
     jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pendingAction);
     render(
@@ -132,14 +132,7 @@ describe('PendingToolApproval', () => {
       </JotaiProvider>,
     );
 
-    const toggle = await screen.findByTestId('pending-tool-approval-button');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Review 2 actions' })).not.toBeInTheDocument();
-    expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(0);
-
-    fireEvent.click(toggle);
     expect(await screen.findByRole('region', { name: 'Review 2 actions' })).toBeInTheDocument();
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(1);
     expect(screen.getByText(/Create src\/new\.ts/)).toBeInTheDocument();
     expect(screen.getByText('npm test -- new')).toBeInTheDocument();
@@ -162,43 +155,77 @@ describe('PendingToolApproval', () => {
     );
   });
 
-  test('a new pending action starts collapsed even after the person opened the previous one', async () => {
-    const jotaiStore = createStore();
-    jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pendingAction);
-    render(
-      <JotaiProvider store={jotaiStore}>
-        <ApprovalProvider pendingAction={pendingAction}>
-          <PendingToolApprovalPanel
-            conversationId="conversation-1"
-            localize={localize}
-            renderRequest={renderRequest}
-          />
-          <PendingToolApprovalButton conversationId="conversation-1" localize={localize} />
-        </ApprovalProvider>
-      </JotaiProvider>,
-    );
+  describe('with autoOpen off', () => {
+    const renderClosedByDefault = (jotaiStore: ReturnType<typeof createStore>) =>
+      render(
+        <JotaiProvider store={jotaiStore}>
+          <ApprovalProvider pendingAction={pendingAction}>
+            <PendingToolApprovalPanel
+              conversationId="conversation-1"
+              localize={localize}
+              renderRequest={renderRequest}
+              autoOpen={false}
+            />
+            <PendingToolApprovalButton conversationId="conversation-1" localize={localize} />
+          </ApprovalProvider>
+        </JotaiProvider>,
+      );
 
-    const toggle = await screen.findByTestId('pending-tool-approval-button');
-    fireEvent.click(toggle);
-    expect(await screen.findByRole('region', { name: 'Review 2 actions' })).toBeInTheDocument();
+    test('starts collapsed and opens from the composer toggle', async () => {
+      const jotaiStore = createStore();
+      jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pendingAction);
+      renderClosedByDefault(jotaiStore);
 
-    const nextAction: Agents.PendingAction = {
-      ...pendingAction,
-      actionId: 'action-2',
-      payload: {
-        ...pendingAction.payload,
-        action_requests: [pendingAction.payload.action_requests[1]],
-        review_configs: [pendingAction.payload.review_configs[1]],
-      },
-    };
-    act(() => jotaiStore.set(pendingApprovalActionFamily('conversation-1'), nextAction));
+      const toggle = await screen.findByTestId('pending-tool-approval-button');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'Review 2 actions' })).not.toBeInTheDocument();
+      expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(0);
 
-    expect(screen.queryByRole('region', { name: /Review/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId('pending-tool-approval-button')).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(0);
+      fireEvent.click(toggle);
+      expect(await screen.findByRole('region', { name: 'Review 2 actions' })).toBeInTheDocument();
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(1);
+    });
+
+    test('a new pending action starts collapsed even after the person opened the previous one', async () => {
+      const jotaiStore = createStore();
+      jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pendingAction);
+      renderClosedByDefault(jotaiStore);
+
+      fireEvent.click(await screen.findByTestId('pending-tool-approval-button'));
+      expect(await screen.findByRole('region', { name: 'Review 2 actions' })).toBeInTheDocument();
+
+      const nextAction: Agents.PendingAction = {
+        ...pendingAction,
+        actionId: 'action-2',
+        payload: {
+          type: 'tool_approval',
+          action_requests: [
+            {
+              name: 'bash_tool',
+              source: 'librechat_code',
+              tool_call_id: 'call-3',
+              arguments: { command: 'npm test' },
+            },
+          ],
+          review_configs: [
+            {
+              action_name: 'bash_tool',
+              tool_call_id: 'call-3',
+              allowed_decisions: ['approve', 'reject'],
+            },
+          ],
+        },
+      };
+      act(() => jotaiStore.set(pendingApprovalActionFamily('conversation-1'), nextAction));
+
+      expect(screen.queryByRole('region', { name: /Review/ })).not.toBeInTheDocument();
+      expect(screen.getByTestId('pending-tool-approval-button')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      expect(jotaiStore.get(composerOverlayCountFamily('conversation-1'))).toBe(0);
+    });
   });
 
   describe('resuming through the host', () => {
@@ -225,7 +252,6 @@ describe('PendingToolApproval', () => {
                 localize={localize}
                 renderRequest={renderRequest}
               />
-              <PendingToolApprovalButton conversationId="conversation-1" localize={localize} />
             </ApprovalProvider>
           </ApprovalResumeHostProvider>
         </JotaiProvider>,
@@ -234,7 +260,6 @@ describe('PendingToolApproval', () => {
     };
 
     const approveBoth = async () => {
-      fireEvent.click(await screen.findByTestId('pending-tool-approval-button'));
       await screen.findByRole('region', { name: 'Review 2 actions' });
       for (const approve of screen.getAllByRole('button', { name: 'Approve' })) {
         fireEvent.click(approve);
@@ -329,7 +354,6 @@ describe('PendingToolApproval', () => {
 
     test('Escape collapses the panel, keeps decisions and returns focus to the toggle', async () => {
       renderPanel();
-      fireEvent.click(await screen.findByTestId('pending-tool-approval-button'));
       await screen.findByRole('region', { name: 'Review 2 actions' });
       const approve = screen.getAllByRole('button', { name: 'Approve' })[0];
       fireEvent.click(approve);
@@ -352,7 +376,6 @@ describe('PendingToolApproval', () => {
 
     test('the Collapse button also returns focus to the toggle', async () => {
       renderPanel();
-      fireEvent.click(await screen.findByTestId('pending-tool-approval-button'));
       await screen.findByRole('region', { name: 'Review 2 actions' });
       fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
       expect(screen.getByTestId('pending-tool-approval-button')).toHaveFocus();

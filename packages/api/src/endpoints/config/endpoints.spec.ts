@@ -547,6 +547,31 @@ describe('createEndpointsConfigService', () => {
       );
     });
 
+    it('passes autoOpenReview to the client', async () => {
+      const deps = createMockDeps({
+        loadDefaultEndpointsConfig: jest.fn().mockResolvedValue({
+          [EModelEndpoint.agents]: { userProvide: false, order: 0 },
+        }),
+        getAppConfig: jest.fn().mockResolvedValue(
+          appConfig({
+            endpoints: {
+              [EModelEndpoint.agents]: {
+                toolApproval: { enabled: true, autoOpenReview: false },
+              },
+            },
+          }),
+        ),
+      });
+      const { getEndpointsConfig } = createEndpointsConfigService(deps);
+
+      const result = await getEndpointsConfig(fakeReq());
+
+      const agents = result?.[EModelEndpoint.agents] as
+        | { toolApproval?: { autoOpenReview?: boolean } }
+        | undefined;
+      expect(agents?.toolApproval?.autoOpenReview).toBe(false);
+    });
+
     it('merges bedrock availableRegions', async () => {
       const deps = createMockDeps({
         loadDefaultEndpointsConfig: jest.fn().mockResolvedValue({

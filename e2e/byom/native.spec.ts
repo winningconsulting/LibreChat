@@ -220,8 +220,6 @@ test('native BYOM saves, persists, isolates workers, and fails closed', async ({
     expect(request.postDataJSON()).toMatchObject({ codeApprovalMode: selectedApprovalMode });
     const { conversationId } = (await admitted.json()) as { conversationId: string };
     if (decision) {
-      /** The review starts collapsed; its composer chip opens it. */
-      await page.getByTestId('pending-tool-approval-button').click();
       const reviewPanel = page.locator('#pending-tool-approval-panel');
       await expect(reviewPanel).toBeVisible({ timeout: 30_000 });
       /** The side effect must not occur before the user has decided. */

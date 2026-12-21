@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
   activeGenerationCreatedAtByConvoId,
   pendingApprovalActionFamily,
@@ -10,9 +10,12 @@ import type { Agents } from 'librechat-data-provider';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
-import { PendingToolApprovalButton, PendingToolApprovalPanel } from '../Review';
+import { PendingToolApprovalPanel } from '../Review';
 
 const mockApprovalMutate = jest.fn();
+const mockAgentsConfig = jest.fn<{ agentsConfig?: unknown }, []>(() => ({
+  agentsConfig: undefined,
+}));
 
 jest.mock('@librechat/client', () => ({
   Button: jest
@@ -34,6 +37,7 @@ jest.mock('@librechat/client', () => ({
 }));
 
 jest.mock('~/hooks', () => ({
+  useGetAgentsConfig: () => mockAgentsConfig(),
   useLocalize: () => (key: string, values?: Record<string | number, string | number>) => {
     const labels: Record<string, string> = {
       com_ui_review_action: 'Review 1 action',
@@ -110,9 +114,37 @@ const pendingAction: Agents.PendingAction = {
   },
 };
 
+const renderPanel = (jotaiStore: ReturnType<typeof createStore>) =>
+  render(
+    <RecoilRoot>
+      <JotaiProvider store={jotaiStore}>
+        <ChatSettingsContext.Provider value={{ ...defaultChatSettings, getEphemeralAgent }}>
+          <ChatContext.Provider value={chatContextValue}>
+            <ApprovalProvider pendingAction={pendingAction}>
+              <PendingToolApprovalPanel conversationId="conversation-1" />
+            </ApprovalProvider>
+          </ChatContext.Provider>
+        </ChatSettingsContext.Provider>
+      </JotaiProvider>
+    </RecoilRoot>,
+  );
+
 describe('app composer review panel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAgentsConfig.mockReturnValue({ agentsConfig: undefined });
+  });
+
+  test('stays closed when the agents config turns autoOpenReview off', async () => {
+    mockAgentsConfig.mockReturnValue({
+      agentsConfig: { toolApproval: { enabled: true, autoOpenReview: false } },
+    });
+    const jotaiStore = createStore();
+    jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pendingAction);
+    renderPanel(jotaiStore);
+
+    await act(async () => {});
+    expect(screen.queryByRole('region', { name: 'Review 2 actions' })).not.toBeInTheDocument();
   });
 
   test('Continue sends the whole batch with the conversation fields through the app host', async () => {
@@ -126,7 +158,6 @@ describe('app composer review panel', () => {
             <ChatContext.Provider value={chatContextValue}>
               <ApprovalProvider pendingAction={pendingAction}>
                 <PendingToolApprovalPanel conversationId="conversation-1" />
-                <PendingToolApprovalButton conversationId="conversation-1" />
               </ApprovalProvider>
             </ChatContext.Provider>
           </ChatSettingsContext.Provider>
@@ -134,10 +165,6 @@ describe('app composer review panel', () => {
       </RecoilRoot>,
     );
 
-    const toggle = await screen.findByTestId('pending-tool-approval-button');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Review 2 actions' })).not.toBeInTheDocument();
-    fireEvent.click(toggle);
     await screen.findByRole('region', { name: 'Review 2 actions' });
     const approvals = screen.getAllByRole('button', { name: 'Approve' });
     fireEvent.click(approvals[0]);

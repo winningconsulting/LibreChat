@@ -1128,6 +1128,7 @@ endpoints:
   #     ask: ["mcp:*:*"]
   #     reason: "Review {tool} before it runs."
   #     allowAlways: false # Offer "Always allow" to stop prompting for a tool for the rest of a conversation
+  #     autoOpenReview: true # Set false to keep the review panel closed until the person opens it
   #   # (optional) Persist Agent runs paused for approval or Ask User. MongoDB is the durable default.
   #   checkpointer:
   #     type: mongo # mongo (default) or memory (single-process development only)

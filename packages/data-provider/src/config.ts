@@ -1474,6 +1474,12 @@ export const toolApprovalPolicySchema = z
     /** Optional reason template surfaced in the prompt; `{tool}` is interpolated. */
     reason: z.string().optional(),
     /**
+     * Open the review panel above the message box by itself when a call pauses for approval.
+     * Defaults to `true`. With `false`, each new approval starts with the panel closed: the
+     * person decides from the card in the conversation and opens the panel from the composer.
+     */
+    autoOpenReview: z.boolean().optional(),
+    /**
      * Offer "Always allow" on the approval card. Choosing it auto-approves that exact tool
      * (MCP names include their server) for the rest of the conversation. The server stores
      * and enforces the choice; `deny` and `ask` rules and programmatic hooks still win, and

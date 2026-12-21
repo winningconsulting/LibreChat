@@ -28,17 +28,11 @@ async function startWithApprovalAgent(page: Page): Promise<string> {
   return agentId;
 }
 
-/** The composer review starts collapsed, so the person decides from the thread card;
- *  its chip opens the full review. */
-async function openComposerReview(page: Page) {
+async function expectComposerReview(page: Page) {
   const panel = composerApprovalPanel(page);
-  const chip = approvalChip(page);
-  await expect(chip).toBeVisible({ timeout: 30000 });
-  await expect(chip).toHaveAttribute('aria-expanded', 'false');
-  await expect(panel).toHaveCount(0);
-  await chip.click();
-  await expect(panel).toBeVisible();
-  await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  await expect(approvalChip(page)).toBeVisible();
+  await expect(approvalChip(page)).toHaveAttribute('aria-expanded', 'true');
   return panel;
 }
 
@@ -69,9 +63,7 @@ async function expectRunCompleted(page: Page, value: string) {
 }
 
 test.describe('composer tool approval review', () => {
-  test('@scenario:composer-review-starts-collapsed-when-a-new-chat-pauses-for-approval', async ({
-    page,
-  }) => {
+  test('@scenario:composer-review-opens-when-a-new-chat-pauses-for-approval', async ({ page }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     const value = `original-${label}`;
@@ -84,7 +76,7 @@ test.describe('composer tool approval review', () => {
       expect(response.ok()).toBeTruthy();
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-      const panel = await openComposerReview(page);
+      const panel = await expectComposerReview(page);
       await expect(panel).toContainText(APPROVAL_REASON);
 
       await approveFromComposer(page);
@@ -95,7 +87,7 @@ test.describe('composer tool approval review', () => {
     }
   });
 
-  test('@scenario:composer-review-starts-collapsed-when-a-follow-up-turn-pauses-for-approval', async ({
+  test('@scenario:composer-review-opens-when-a-follow-up-turn-pauses-for-approval', async ({
     page,
   }) => {
     test.setTimeout(120000);
@@ -120,7 +112,7 @@ test.describe('composer tool approval review', () => {
       await expect(approvalCards(page).first()).toBeVisible({ timeout: 30000 });
       expect(new URL(page.url()).pathname).toBe(conversationPath);
 
-      const panel = await openComposerReview(page);
+      const panel = await expectComposerReview(page);
       await expect(panel).toContainText(APPROVAL_REASON);
 
       await approveFromComposer(page);
@@ -143,13 +135,10 @@ test.describe('composer tool approval review', () => {
       agentId = await startWithApprovalAgent(page);
       await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
+      const panel = await expectComposerReview(page);
 
       const card = threadApprovalCard(page, toolCallId);
-      await expect(card).toContainText(APPROVAL_REASON, { timeout: 30000 });
-      await expect(card).not.toContainText(REVIEW_IN_COMPOSER);
-      await expect(card.getByRole('button', { name: 'Approve' })).toBeVisible();
-
-      const panel = await openComposerReview(page);
+      await expect(card).toContainText(APPROVAL_REASON);
       await expect(card).toContainText(REVIEW_IN_COMPOSER);
       await expect(card.getByRole('button')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Submit', exact: true })).toHaveCount(0);
@@ -176,7 +165,7 @@ test.describe('composer tool approval review', () => {
       await expect(card.getByRole('button')).toHaveCount(0);
 
       await page.reload({ waitUntil: 'domcontentloaded' });
-      const restoredPanel = await openComposerReview(page);
+      const restoredPanel = await expectComposerReview(page);
       await expect(threadApprovalCard(page, toolCallId)).toContainText(REVIEW_IN_COMPOSER);
       await expect(restoredPanel).toContainText(APPROVAL_REASON);
 

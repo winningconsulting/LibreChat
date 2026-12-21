@@ -79,24 +79,11 @@ export const approvalCard = (page: Page, toolCallId: string) =>
   messagesView(page).locator(`[data-testid="tool-approval"][data-tool-call-id="${toolCallId}"]`);
 export const composerApprovalPanel = (page: Page) => page.locator('#pending-tool-approval-panel');
 
-export const composerApprovalToggle = (page: Page) =>
-  page.getByTestId('pending-tool-approval-button');
-
-/** The composer review starts collapsed, so the thread card is the surface in use. */
-export async function expectComposerApprovalCollapsed(page: Page) {
-  await expect(composerApprovalToggle(page)).toHaveAttribute('aria-expanded', 'false', {
-    timeout: 30000,
-  });
-  await expect(composerApprovalPanel(page)).toHaveCount(0);
-}
-
-/** Opens the composer review from its toggle; it never opens by itself. */
-export async function openComposerApproval(page: Page) {
-  await expectComposerApprovalCollapsed(page);
-  await composerApprovalToggle(page).click();
+export async function collapseComposerApproval(page: Page) {
   const panel = composerApprovalPanel(page);
-  await expect(panel).toBeVisible();
-  return panel;
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
+  await expect(panel).toHaveCount(0);
 }
 
 export function isResumeRequest(request: Request) {
@@ -172,7 +159,7 @@ export async function startApproval(
    * can keep exercising the timeline fallback without an overlay intercepting
    * its controls. The native BYOM acceptance spec submits through the composer.
    */
-  await expectComposerApprovalCollapsed(page);
+  await collapseComposerApproval(page);
   return card;
 }
 

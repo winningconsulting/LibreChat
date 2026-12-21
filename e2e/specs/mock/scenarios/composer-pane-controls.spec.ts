@@ -203,7 +203,6 @@ test('resumes a pending tool approval with the composer usable @scenario:pending
        tail of the thread, so the thread's own copy of the card sits behind it
        and cannot be clicked. Drive the surface the user is actually looking
        at; the timeline card is asserted above as the record of the request. */
-    await page.getByTestId('pending-tool-approval-button').click();
     const reviewPanel = page.locator('#pending-tool-approval-panel');
     await expect(reviewPanel).toBeVisible();
     const submit = reviewPanel.getByRole('button', { name: 'Continue', exact: true });
