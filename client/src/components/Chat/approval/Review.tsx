@@ -10,7 +10,7 @@ import type { ApprovalRequestRenderProps } from '@librechat/chat/components';
 import type { ReactNode, RefObject } from 'react';
 import { useChatApprovalHost } from '~/components/Chat/Messages/Content/ApprovalContext';
 import ToolApproval from '~/components/Chat/Messages/Content/ToolApproval';
-import { useLocalize } from '~/hooks';
+import { useGetAgentsConfig, useLocalize } from '~/hooks';
 
 /**
  * The app's review panel: package chrome, with this app's approval card in each row. The
@@ -27,6 +27,8 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
 }) {
   const localize = useLocalize();
   const host = useChatApprovalHost();
+  const { agentsConfig } = useGetAgentsConfig();
+  const autoOpen = agentsConfig?.toolApproval?.autoOpenReview !== false;
   const renderRequest = useCallback(
     (props: ApprovalRequestRenderProps) => <ToolApproval {...props} surface="composer" />,
     [],
@@ -54,6 +56,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
         localize={localize}
         renderRequest={renderRequest}
         renderCollapse={renderCollapse}
+        autoOpen={autoOpen}
       />
     </ApprovalResumeHostProvider>
   );
