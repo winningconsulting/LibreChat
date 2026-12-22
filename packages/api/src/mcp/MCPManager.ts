@@ -11,6 +11,7 @@ import type {
   UpstreamTokenProvider,
   UpstreamTokenProviderResolver,
 } from '~/mcp/oauth/obo';
+import type { PersistResourceBlobs, ResourceBlobPersistContext } from './resources';
 import type { ScheduledMCPInvocation } from '~/schedules/authorization/execution';
 import type { MCPAppOperationContext, MCPAppValidationContext } from './apps';
 import type { ScheduledMCPBearerInvocation } from '~/schedules/bearer';
@@ -60,6 +61,17 @@ import {
   type MCPAppBindingSubject,
   type MCPAppRuntimeTarget,
 } from './apps/binding';
+import {
+  callToolWithFileTransfers,
+  describeStoredFiles,
+  fileTransferRequestMeta,
+  type TransferFile,
+} from './files';
+import {
+  splitStoredFileText,
+  STORED_FILES_ARTIFACT_KEY,
+  extractAndValidateResourceBlobs,
+} from './resources';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
@@ -1547,6 +1559,9 @@ Please follow these instructions when using tools from the respective MCP server
     mcpApps,
     scheduledMCPInvocation,
     unattended,
+    persistResourceBlobs,
+    resourcePersistContext,
+    readTransferFiles,
   }: {
     /** See {@link t.UserConnectionContext.unattended}. */
     unattended?: boolean;
@@ -1576,6 +1591,11 @@ Please follow these instructions when using tools from the respective MCP server
     onOAuthCredentialsChanged?: t.UserConnectionContext['onOAuthCredentialsChanged'];
     onOAuthCredentialsChanging?: t.UserConnectionContext['onOAuthCredentialsChanging'];
     mcpApps?: TMCPAppsPolicy;
+    /** Injected storage callback — only used when the server opts in via config */
+    persistResourceBlobs?: PersistResourceBlobs;
+    resourcePersistContext?: Omit<ResourceBlobPersistContext, 'userId' | 'tenantId'>;
+    /** Reads attachment bytes for a server that transfers files out of band. */
+    readTransferFiles?: (fileIds: string[]) => Promise<Map<string, TransferFile>>;
   }): Promise<t.FormattedToolResponse> {
     if (scheduledBearerInvocation) requestScopedConnections = scheduledBearerInvocation.context;
     const userId = user?.id;
@@ -1995,6 +2015,9 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
+        let transferredDownloads: Awaited<
+          ReturnType<typeof callToolWithFileTransfers>
+        >['downloads'] = [];
         const requestTool = async () => {
           if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
             if (!scheduledBearerInvocation)
@@ -2028,27 +2051,47 @@ Please follow these instructions when using tools from the respective MCP server
             connection!.getOAuthCredentialSetId?.() ?? null,
             true,
           );
-          return withMCPRequestSignal(
-            options?.signal,
-            (signal) =>
-              connection!.client.request(
-                {
-                  method: 'tools/call',
-                  params: {
-                    name: toolName,
-                    arguments: toolArguments,
+          const client = connection!.client;
+          const sendCall = (args: Record<string, unknown>, requestState?: string) =>
+            withMCPRequestSignal(
+              options?.signal,
+              (signal) =>
+                client.request(
+                  {
+                    method: 'tools/call',
+                    params: {
+                      name: toolName,
+                      arguments: args,
+                      // requestState is an extension field the SDK's tools/call type does not list.
+                      ...(requestState ? { requestState } : {}),
+                      ...(rawConfig?.fileTransfers === true
+                        ? { _meta: fileTransferRequestMeta() }
+                        : {}),
+                    },
+                  } as Parameters<typeof client.request>[0],
+                  CallToolResultSchema,
+                  {
+                    timeout: connection!.timeout,
+                    resetTimeoutOnProgress: true,
+                    ...options,
+                    signal,
                   },
-                },
-                CallToolResultSchema,
-                {
-                  timeout: connection!.timeout,
-                  resetTimeoutOnProgress: true,
-                  ...options,
-                  signal,
-                },
-              ),
-            isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery,
-          );
+                ),
+              isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery,
+            );
+          if (rawConfig?.fileTransfers !== true) {
+            return sendCall(toolArguments ?? {});
+          }
+          const exchanged = await callToolWithFileTransfers({
+            mcpUrl: connection!.url,
+            schema: connection!.inputSchemaFor(toolName),
+            toolArguments,
+            signal: options?.signal,
+            readFiles: (fileIds) => readTransferFiles?.(fileIds) ?? Promise.resolve(new Map()),
+            send: sendCall,
+          });
+          transferredDownloads = exchanged.downloads;
+          return exchanged.result;
         };
 
         // Deliberately use `request`: the typed wrapper also enforces the tool's output schema and
@@ -2171,6 +2214,16 @@ Please follow these instructions when using tools from the respective MCP server
         }
         this.checkIdleConnections();
         const toolResult = result as t.MCPToolCallResponse;
+        /** With `readResourceBlobs` alone the function only reads the files (images are kept). */
+        const shouldPersistBlobs =
+          (rawConfig.persistResourceBlobs === true || rawConfig.readResourceBlobs === true) &&
+          typeof persistResourceBlobs === 'function';
+        const extractedBlobs = shouldPersistBlobs
+          ? extractAndValidateResourceBlobs(toolResult?.content)
+          : undefined;
+        const formattableResult: t.MCPToolCallResponse = extractedBlobs
+          ? { ...toolResult, content: extractedBlobs.content }
+          : toolResult;
         const admittedMCPApps = mcpApps ?? DEFAULT_MCP_APPS_POLICY;
 
         // The app routes reject OBO, Graph-token, and runtime body-placeholder configs, so do not
@@ -2283,9 +2336,9 @@ Please follow these instructions when using tools from the respective MCP server
           resolvedAppResource = undefined;
         }
 
-        return markMCPToolResultError(
+        const formatted = markMCPToolResultError(
           formatToolContent(
-            toolResult,
+            formattableResult,
             provider,
             appCompatible
               ? {
@@ -2299,6 +2352,41 @@ Please follow these instructions when using tools from the respective MCP server
                 }
               : { mcpApps: admittedMCPApps },
           ),
+          toolResult?.isError === true,
+        );
+
+        const resources = [...(extractedBlobs?.resources ?? []), ...transferredDownloads];
+        if (!resources.length || !persistResourceBlobs) {
+          return formatted;
+        }
+
+        if (!userId || !resourcePersistContext?.req) {
+          throw new McpError(
+            ErrorCode.InvalidRequest,
+            `${logPrefix}[${toolName}] persistResourceBlobs requires an authenticated user and request context.`,
+          );
+        }
+
+        const persisted = await persistResourceBlobs(resources, {
+          ...resourcePersistContext,
+          userId,
+          tenantId: user?.tenantId,
+        });
+        /** Text read from the files (`readResourceBlobs`) is for the model only, not the chat. */
+        const { files: storedFiles, text: fileText } = splitStoredFileText(persisted);
+        const [text, artifacts] = formatted;
+        const named = describeStoredFiles(storedFiles.slice(-transferredDownloads.length));
+        const added = [named, fileText].filter(Boolean).join('\n');
+        const shown = added && typeof text === 'string' ? `${text}\n${added}` : text;
+
+        return markMCPToolResultError(
+          [
+            shown,
+            {
+              ...artifacts,
+              [STORED_FILES_ARTIFACT_KEY]: storedFiles,
+            },
+          ] as typeof formatted,
           toolResult?.isError === true,
         );
       } catch (error) {

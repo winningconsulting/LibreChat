@@ -289,6 +289,26 @@ const BaseOptionsSchema = z.object({
    */
   serverInstructions: z.union([z.boolean(), z.string()]).optional(),
   /**
+   * When true, embedded resource blobs from this server's tool results are
+   * validated and persisted as conversation file attachments. Default: false.
+   * Opt-in only; intended for trusted operator-configured servers.
+   */
+  persistResourceBlobs: z.boolean().optional(),
+  /**
+   * When true, the text of each file this server returns (a resource blob or a
+   * transferred file) is read the way an upload is read and added to the tool
+   * result, so the model reads the file and not only its name. Without
+   * `persistResourceBlobs` the files are only read, not kept; images are kept,
+   * since the chat is where they are seen. Default: false. Operator config only.
+   */
+  readResourceBlobs: z.boolean().optional(),
+  /**
+   * When true, this server may receive and return files through the
+   * `io.modelcontextprotocol/files` extension. Bytes stay out of the tool
+   * arguments and the tool result. Default: false. Operator config only.
+   */
+  fileTransfers: z.boolean().optional(),
+  /**
    * Whether this server requires OAuth authentication
    * If not specified, will be auto-detected during construction
    */
@@ -583,6 +603,9 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     oauthPersistenceWaitTimeout: true,
     chatMenu: true,
     serverInstructions: true,
+    persistResourceBlobs: true,
+    readResourceBlobs: true,
+    fileTransfers: true,
     requiresOAuth: true,
     oauthPrompt: true,
     oauthToolCatalog: true,

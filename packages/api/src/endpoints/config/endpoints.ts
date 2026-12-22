@@ -177,6 +177,7 @@ export function createEndpointsConfigService(deps: EndpointsConfigDeps): {
           allow: toolApproval?.allow,
           deny: toolApproval?.deny,
           ask: toolApproval?.ask,
+          autoOpenReview: toolApproval?.autoOpenReview,
         },
       };
     }

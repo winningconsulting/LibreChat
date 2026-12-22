@@ -63,6 +63,14 @@ const {
   createUnavailableToolStub,
 } = require('./MCP');
 
+jest.mock('~/server/services/MCP/readResourceText', () => {
+  const actual = jest.requireActual('~/server/services/MCP/readResourceText');
+  return {
+    ...actual,
+    withResourceText: jest.fn(actual.withResourceText),
+    readWithoutKeeping: jest.fn(actual.readWithoutKeeping),
+  };
+});
 jest.mock('./Config', () => ({
   loadCustomConfig: jest.fn(),
   get getAppConfig() {
@@ -1679,6 +1687,113 @@ describe('User parameter passing tests', () => {
 
       await expect(mcpTool._call({})).resolves.toEqual(['ordinary output', artifact]);
       expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps }));
+    });
+
+    it.each([
+      ['reads the text of the files when the server asks for it', true],
+      ['saves the files without reading them by default', undefined],
+    ])('%s', async (_label, readResourceBlobs) => {
+      const mockUser = { id: `files-user-${String(readResourceBlobs)}`, role: 'USER' };
+      const mockRes = {
+        write: jest.fn(),
+        flush: jest.fn(),
+        req: { user: mockUser, config: {} },
+      };
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      const callTool = jest.fn().mockResolvedValue(['ok', null]);
+      mockGetMCPManager.mockReturnValue({ callTool });
+      const toolKey = `get-mail-attachment-content${D}ms365`;
+
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: {
+          url: 'https://files.example.com/mcp',
+          persistResourceBlobs: true,
+          ...(readResourceBlobs ? { readResourceBlobs } : {}),
+        },
+        toolKey,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [toolKey]: {
+            function: {
+              name: toolKey,
+              description: 'Attachment',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+      await mcpTool.invoke(
+        {},
+        {
+          configurable: { user: mockUser },
+          metadata: { provider: 'openai', thread_id: 'thread-1', run_id: 'run-1' },
+          toolCall: {},
+        },
+      );
+
+      const { persistResourceBlobs } = require('~/server/services/MCP/persistResourceBlobs');
+      const passed = callTool.mock.calls[0][0];
+      expect(typeof passed.persistResourceBlobs).toBe('function');
+      expect(passed.resourcePersistContext.req).toBe(mockRes.req);
+      if (readResourceBlobs) {
+        expect(passed.persistResourceBlobs).not.toBe(persistResourceBlobs);
+      } else {
+        expect(passed.persistResourceBlobs).toBe(persistResourceBlobs);
+      }
+    });
+
+    it('only reads the file for a server with readResourceBlobs and no persistResourceBlobs', async () => {
+      const mockUser = { id: 'read-only-user', role: 'USER' };
+      const mockRes = { write: jest.fn(), flush: jest.fn(), req: { user: mockUser, config: {} } };
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      const callTool = jest.fn().mockResolvedValue(['ok', null]);
+      mockGetMCPManager.mockReturnValue({ callTool });
+      const readers = require('~/server/services/MCP/readResourceText');
+      readers.withResourceText.mockClear();
+      readers.readWithoutKeeping.mockClear();
+      const toolKey = `execute-tool${D}ms365`;
+
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: { url: 'https://files.example.com/mcp', readResourceBlobs: true },
+        toolKey,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [toolKey]: {
+            function: {
+              name: toolKey,
+              description: 'Run a tool',
+              parameters: { type: 'object', properties: { tool_name: { type: 'string' } } },
+            },
+          },
+        },
+      });
+      await mcpTool.invoke(
+        { tool_name: 'download-bytes' },
+        {
+          configurable: { user: mockUser },
+          metadata: { provider: 'openai', thread_id: 'thread-1', run_id: 'run-1' },
+          toolCall: {},
+        },
+      );
+
+      const passed = callTool.mock.calls[0][0];
+      expect(passed.toolArguments).toEqual({ tool_name: 'download-bytes' });
+      expect(readers.withResourceText).not.toHaveBeenCalled();
+      expect(readers.readWithoutKeeping).toHaveBeenCalledTimes(1);
+      expect(passed.persistResourceBlobs).toBe(readers.readWithoutKeeping.mock.results[0].value);
+      expect(passed.resourcePersistContext.req).toBe(mockRes.req);
     });
 
     it('preserves a completed tool result when optional App enrichment observes cancellation', async () => {

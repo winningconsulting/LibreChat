@@ -66,6 +66,12 @@ export type PendingToolApprovalPanelProps = {
   renderRequest: (props: ApprovalRequestRenderProps) => ReactNode;
   /** Host-drawn collapse control. Omitted, the package draws a quiet icon button. */
   renderCollapse?: (props: { onClick: () => void; label: string }) => ReactElement;
+  /**
+   * Open the panel by itself when a call pauses for review. Defaults to `true`. With `false`,
+   * each new approval starts with the panel closed: the person decides from the card in the
+   * conversation and opens the panel from the composer toggle.
+   */
+  autoOpen?: boolean;
 };
 
 export const PendingToolApprovalPanel: MemoExoticComponent<
@@ -76,6 +82,7 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
   localize,
   renderRequest,
   renderCollapse,
+  autoOpen = true,
 }: PendingToolApprovalPanelProps) {
   const pendingAction = usePendingToolApproval(conversationId);
   const [open, setOpen] = useAtom(approvalPanelOpenFamily(conversationId));
@@ -84,10 +91,14 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
   const actionId = pendingAction?.actionId;
 
   useEffect(() => {
+    if (!autoOpen) {
+      setOpen(false);
+      return;
+    }
     if (actionId != null) {
       setOpen(true);
     }
-  }, [actionId, setOpen]);
+  }, [actionId, autoOpen, setOpen]);
 
   useComposerOverlay(conversationId, open && pendingAction != null);
 
